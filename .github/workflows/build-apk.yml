@@ -43,7 +43,18 @@ jobs:
           BUBBLEWRAP_KEYSTORE_PASSWORD: elawdy2026
           BUBBLEWRAP_KEY_PASSWORD: elawdy2026
         run: |
-          bubblewrap build --skipPwaValidation
+          set +e
+          bubblewrap build --skipPwaValidation > twa-build.log 2>&1
+          code=$?
+          tail -40 twa-build.log
+          if [ $code -ne 0 ]; then
+            git config user.name "Instinct agent"
+            git config user.email "agent@instinct.local"
+            git add -f twa-build.log
+            git commit -m "سجل بناء APK (فشل)" || true
+            git push || true
+            exit $code
+          fi
           ls -l *.apk
       - name: Collect apk
         run: |
