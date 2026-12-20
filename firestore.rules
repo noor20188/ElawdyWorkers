@@ -90,7 +90,8 @@ service cloud.firestore {
         || (request.auth != null
             && resource.data.workerUid == request.auth.uid
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text']));
-      allow delete: if isAdmin();
+      allow delete: if isAdmin()
+        || (request.auth != null && resource.data.workerUid == request.auth.uid);
 
       // تسجيل الصوت محفوظ في Firestore كقطع base64 (مفيش Storage متاح على الخطة دي)
       match /audio/{chunk} {
@@ -99,7 +100,10 @@ service cloud.firestore {
               && get(/databases/$(db)/documents/shortages/$(id)).data.workerUid == request.auth.uid);
         allow create: if request.auth != null
           && get(/databases/$(db)/documents/shortages/$(id)).data.workerUid == request.auth.uid;
-        allow update, delete: if false;
+        allow delete: if isAdmin()
+          || (request.auth != null
+              && get(/databases/$(db)/documents/shortages/$(id)).data.workerUid == request.auth.uid);
+        allow update: if false;
       }
     }
 

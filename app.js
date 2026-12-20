@@ -1,9 +1,9 @@
 // واجهة تطبيق العمال — العوضي للاستيراد والتجارة
-import { store, DEMO, authError } from './store.js?v=22';
+import { store, DEMO, authError } from './store.js?v=23';
 import {
   dayId, weekStartId, dayLabel, dayShort, fmtTime, fmtDateTime, money,
   cairoNow, cairoToMs, ymd, p2, fromDayId
-} from './util.js?v=22';
+} from './util.js?v=23';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -420,6 +420,7 @@ function paintWorkerShortages() {
       <div class="row-side">
         <button class="btn btn-ghost btn-sm" data-act="short-play" data-id="${sh.id}">▶ اسمع</button>
         <span class="chip ${sh.status === 'done' ? 'ok' : 'plain'}">${sh.status === 'done' ? 'تم' : 'قيد الانتظار'}</span>
+        <button class="btn btn-danger btn-sm" data-act="short-del" data-id="${sh.id}">مسح</button>
       </div>
     </div>`).join('') : '<div class="empty">لسه مسجلتش نواقص. اضغط الزرار اللي فوق وسجّل.</div>';
 }
@@ -450,6 +451,7 @@ function paintAdminShortages() {
       <div class="row-side">
         <button class="btn btn-ghost btn-sm" data-act="short-play" data-id="${sh.id}">▶ اسمع</button>
         <button class="btn ${sh.status === 'done' ? 'btn-ghost' : 'btn-gold'} btn-sm" data-act="short-toggle" data-id="${sh.id}" data-status="${sh.status === 'done' ? 'open' : 'done'}">${sh.status === 'done' ? 'رجّعه' : 'تم ✔'}</button>
+        <button class="btn btn-danger btn-sm" data-act="short-del" data-id="${sh.id}">مسح</button>
       </div>
     </div>`).join('') : '<div class="empty">مفيش نواقص مسجلة.</div>';
 }
@@ -890,6 +892,15 @@ document.addEventListener('click', async (ev) => {
   if (act === 'rec-again') { recReset(); paintRec(); return; }
   if (act === 'rec-send') { await recSend(); return; }
   if (act === 'short-play') { el.disabled = true; await playShortage(el.dataset.id); el.disabled = false; return; }
+
+  if (act === 'short-del') {
+    if (!confirm('تمسح التسجيل ده خالص؟ مش هيرجع تاني.')) return;
+    try {
+      await store.removeShortage(el.dataset.id);
+      toast('اتمسح ✔');
+    } catch (e) { toast(authError(e), true); }
+    return;
+  }
 
   if (act === 'short-toggle') {
     try {

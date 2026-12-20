@@ -1,7 +1,7 @@
 // service worker بسيط: يخلي التطبيق يتنزّل على الموبايل ويفتح بسرعة
-const CACHE = 'elawdy-workers-v22';
+const CACHE = 'elawdy-workers-v23';
 const ASSETS = [
-  './', './index.html', './style.css?v=22', './logo.png', './manifest.json',
+  './', './index.html', './style.css?v=23', './logo.png', './manifest.json',
   './icon-192.png', './icon-512.png',
   './app.js', './store.js', './util.js', './firebase-config.js'
 ];
