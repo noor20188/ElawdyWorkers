@@ -1,9 +1,9 @@
 // واجهة تطبيق العمال — العوضي للاستيراد والتجارة
-import { store, DEMO, authError } from './store.js?v=19';
+import { store, DEMO, authError } from './store.js?v=20';
 import {
   dayId, weekStartId, dayLabel, dayShort, fmtTime, fmtDateTime, money,
   cairoNow, cairoToMs, ymd, p2, fromDayId
-} from './util.js?v=19';
+} from './util.js?v=20';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -856,13 +856,18 @@ document.addEventListener('submit', async (ev) => {
     const btn = form.querySelector('button[type="submit"]');
     err.textContent = '';
     if (!form.workerUid.value) { err.textContent = 'أضف عامل الأول'; return; }
+    const dueMs = cairoToMs(form.day.value, form.time.value);
+    if (!(dueMs > Date.now())) {
+      err.textContent = 'الميعاد ده عدّى — اختار ميعاد جاي (الافتراضي بكرة ٩ بالليل)';
+      return;
+    }
     btn.disabled = true;
     try {
       await store.createTask({
         workerUid: form.workerUid.value,
         title: form.title.value,
         deduction: form.deduction.value,
-        dueAt: cairoToMs(form.day.value, form.time.value)
+        dueAt: dueMs
       });
       form.title.value = '';
       form.closest('details').open = false;
