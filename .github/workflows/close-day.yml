@@ -1,0 +1,35 @@
+name: إغلاق اليوم — خصم المهام اللي ما خلصتش
+
+on:
+  schedule:
+    # كل 10 دقايق من 5 لـ 9 مساءً بتوقيت جرينتش = 7 لـ 11 مساءً بتوقيت القاهرة
+    # (بيغطي التوقيت الصيفي والشتوي، و9 بالليل بتوقيت القاهرة جوّه النافذة في الحالتين)
+    - cron: '*/10 17-20 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: close-day
+  cancel-in-progress: false
+
+jobs:
+  close:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: تنزيل المكتبات
+        run: npm install --no-audit --no-fund
+
+      - name: إغلاق اليوم
+        run: node close-day.mjs
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          WHATSAPP_TOKEN: ${{ secrets.WHATSAPP_TOKEN }}
+          WHATSAPP_PHONE_ID: ${{ secrets.WHATSAPP_PHONE_ID }}
+          WHATSAPP_TEMPLATE: ${{ secrets.WHATSAPP_TEMPLATE }}
+          WHATSAPP_LANG: ar

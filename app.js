@@ -1,0 +1,655 @@
+// واجهة تطبيق العمال — مصنع العوضي
+import { store, DEMO, authError } from './store.js';
+import {
+  dayId, weekStartId, dayLabel, dayShort, fmtTime, fmtDateTime, money,
+  cairoNow, cairoToMs, ymd, p2
+} from './util.js';
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+
+let profile = null;
+let unsubs = [];
+const ui = {
+  tab: 'tasks',        // worker: tasks | deductions | notifications
+  adminTab: 'workers', // admin: workers | tasks | deductions
+  workers: [], tasks: [], deductions: [], notifications: [],
+  busy: false
+};
+
+const esc = (s) => String(s == null ? '' : s)
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+let toastTimer = null;
+function toast(msg, bad = false) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.toggle('bad', !!bad);
+  t.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.add('hidden'), 3200);
+}
+
+/* ---------------- الحسابات المشتقة ---------------- */
+
+const today = () => dayId();
+const week = () => weekStartId();
+
+function weekDeductions(list) {
+  const w = week();
+  return list.filter((d) => d.weekStart === w);
+}
+
+function tasksForDay(list, id = today()) {
+  return list.filter((t) => dayId(new Date(t.dueAt)) === id);
+}
+
+function sum(list, key = 'amount') {
+  return list.reduce((a, b) => a + Number(b[key] || 0), 0);
+}
+
+const STATUS_LABEL = { open: 'جارية', done: 'خلصت', missed: 'فاتت' };
+
+function taskCountLabel(n) {
+  if (n === 1) return 'مهمة واحدة';
+  if (n === 2) return 'مهمتين';
+  return `${n} مهام`;
+}
+
+/* ---------------- الرسم ---------------- */
+
+function render() {
+  const loggedIn = !!profile;
+  $('#btnLogout').classList.toggle('hidden', !loggedIn);
+  $('#headerChip').classList.toggle('hidden', !loggedIn);
+
+  if (!profile) {
+    $('#brandTitle').textContent = 'تطبيق العمال';
+    $('#brandSub').textContent = 'مصنع العوضي للشنط';
+    renderLogin();
+    return;
+  }
+
+  if (profile.role === 'admin') {
+    $('#brandTitle').textContent = 'لوحة المصنع';
+    $('#brandSub').textContent = 'المهام والخصومات';
+    $('#headerChip').textContent = dayLabel(today());
+    renderAdmin();
+    paint();
+    return;
+  }
+
+  if (profile.role === 'worker') {
+    $('#brandTitle').textContent = `أهلاً ${profile.name}`;
+    $('#brandSub').textContent = 'مهامك وخصوماتك';
+    $('#headerChip').textContent = `الأسبوع: ${dayShort(week())}`;
+    renderWorker();
+    paint();
+    return;
+  }
+
+  // حساب جوجل مش متسجل كصاحب المصنع
+  $('#brandTitle').textContent = 'تطبيق العمال';
+  $('#brandSub').textContent = 'مصنع العوضي للشنط';
+  $('#headerChip').classList.add('hidden');
+  view().innerHTML = `
+    <div class="card login-wrap">
+      <div class="login-head">
+        <h2>الحساب ده مش متسجل</h2>
+        <p>سجلت دخول بجوجل، بس الحساب ده مش مربوط بصاحب المصنع.<br>ابعت الكود ده لنور عشان يفعّله:</p>
+      </div>
+      <div class="form">
+        <div class="field">
+          <label>كود الحساب</label>
+          <input readonly value="${esc(profile.uid)}" onclick="this.select()" />
+          <span class="hint">${esc(profile.email || '')}</span>
+        </div>
+        <button class="btn btn-ghost" data-act="logout">خروج</button>
+      </div>
+    </div>`;
+}
+
+const view = () => $('#view');
+
+/* ---------------- شاشة الدخول ---------------- */
+
+function renderLogin() {
+  view().innerHTML = `
+    <div class="login-wrap">
+      <div class="card">
+        <div class="login-head">
+          <img class="logo-big" src="logo.png" alt="العوضي" />
+          <h2>تطبيق العمال</h2>
+          <p>ادخل باسم المستخدم وكلمة السر اللي صاحب المصنع اداهملك</p>
+        </div>
+        <div class="tabs" style="margin:14px 14px 0">
+          <button class="tab active" data-act="login-tab" data-tab="worker">عامل</button>
+          <button class="tab" data-act="login-tab" data-tab="admin">صاحب المصنع</button>
+        </div>
+        <form class="form" id="workerForm">
+          <div class="field">
+            <label for="username">اسم المستخدم</label>
+            <input id="username" name="username" autocomplete="username" autocapitalize="none" placeholder="مثال: walid" required />
+          </div>
+          <div class="field">
+            <label for="password">كلمة السر</label>
+            <input id="password" name="password" type="password" autocomplete="current-password" placeholder="••••" required />
+          </div>
+          <p class="err" id="loginErr"></p>
+          <button class="btn btn-gold btn-block" type="submit">دخول</button>
+        </form>
+        <form class="form hidden" id="adminForm">
+          <p class="hint" style="font-size:12.5px;color:var(--muted);line-height:1.8">
+            دخول صاحب المصنع بحساب جوجل — منه تضيف العمال والمهام وتشوف الخصومات.
+          </p>
+          <button class="btn btn-gold btn-block" type="submit" id="googleBtn">
+            ${DEMO ? 'دخول تجريبي كصاحب المصنع' : 'الدخول بحساب جوجل'}
+          </button>
+          <p class="err" id="adminErr"></p>
+        </form>
+      </div>
+    </div>`;
+
+}
+
+/** رقم الموبايل بشكل مقروء: 201012345678 -> 0101 234 5678 */
+function phoneLabel(p) {
+  let s = String(p || '').replace(/\D/g, '');
+  if (!s) return '';
+  if (s.startsWith('20')) s = '0' + s.slice(2);
+  if (s.length === 11) return `${s.slice(0, 4)} ${s.slice(4, 7)} ${s.slice(7)}`;
+  return s;
+}
+
+/* ---------------- شاشة العامل ---------------- */
+
+function renderWorker() {
+  view().innerHTML = `
+    <div class="stats" id="statsRow"></div>
+
+    <div class="tabs">
+      <button class="tab ${ui.tab === 'tasks' ? 'active' : ''}" data-act="tab" data-tab="tasks">مهامي <span class="badge hidden" id="badgeTasks"></span></button>
+      <button class="tab ${ui.tab === 'deductions' ? 'active' : ''}" data-act="tab" data-tab="deductions">خصوماتي</button>
+      <button class="tab ${ui.tab === 'notifications' ? 'active' : ''}" data-act="tab" data-tab="notifications">الإشعارات <span class="badge hidden" id="badgeNotif"></span></button>
+    </div>
+
+    <div class="stack">
+      <section class="card ${ui.tab === 'tasks' ? '' : 'hidden'}" data-panel="tasks">
+        <div class="section-title" style="padding:12px 14px 0"><span>مهام النهاردة</span><span class="chip plain" id="tasksChip">—</span></div>
+        <div id="taskList"></div>
+      </section>
+
+      <section class="card ${ui.tab === 'deductions' ? '' : 'hidden'}" data-panel="deductions">
+        <div class="section-title" style="padding:12px 14px 0"><span>خصومات الأسبوع</span><span class="chip plain" id="dedChip">—</span></div>
+        <div id="dedList"></div>
+      </section>
+
+      <section class="card ${ui.tab === 'notifications' ? '' : 'hidden'}" data-panel="notifications">
+        <div class="section-title" style="padding:12px 14px 0"><span>الإشعارات</span>
+          <button class="btn btn-ghost btn-sm" data-act="read-all">تحديد الكل كمقروء</button>
+        </div>
+        <div id="notifList"></div>
+      </section>
+    </div>`;
+}
+
+function paintWorker() {
+  const mine = ui.tasks;
+  const tToday = tasksForDay(mine);
+  const doneToday = tToday.filter((t) => t.status === 'done').length;
+  const wDed = weekDeductions(ui.deductions);
+  const wTotal = sum(wDed);
+  const base = Number(profile.weeklyBasePay || 0);
+  const unread = ui.notifications.filter((n) => !n.read).length;
+
+  const stats = $('#statsRow');
+  if (stats) {
+    stats.innerHTML = `
+      <div class="stat">
+        <div class="k">خصومات الأسبوع</div>
+        <div class="v ${wTotal > 0 ? 'bad' : 'ok'}">${money(wTotal)}</div>
+        <div class="h">${wDed.length} خصم — من ${dayShort(week())}</div>
+      </div>
+      <div class="stat">
+        <div class="k">${base > 0 ? 'المتوقع قبضه الخميس' : 'مهام النهاردة'}</div>
+        <div class="v ${base > 0 ? (base - wTotal > 0 ? 'ok' : 'bad') : ''}">${base > 0 ? money(Math.max(0, base - wTotal)) : `${doneToday} من ${tToday.length}`}</div>
+        <div class="h">${base > 0 ? `القبض الأساسي ${money(base)}` : 'آخر ميعاد 9 بالليل'}</div>
+      </div>`;
+  }
+
+  const chip = $('#tasksChip');
+  if (chip) chip.textContent = `${doneToday} خلصت من ${tToday.length}`;
+
+  const list = $('#taskList');
+  if (list) {
+    const startToday = cairoToMs(today(), '00:00');
+    const upcoming = mine.filter((t) => t.dueAt >= startToday && dayId(new Date(t.dueAt)) !== today());
+    const rows = [...tToday, ...upcoming]
+      .sort((a, b) => (a.status === 'done') - (b.status === 'done') || a.dueAt - b.dueAt);
+    list.innerHTML = rows.length ? rows.map((t) => {
+      const cls = t.status === 'done' ? 'on' : t.status === 'missed' ? 'missed' : '';
+      const mark = t.status === 'done' ? '✓' : t.status === 'missed' ? '✕' : '';
+      const dis = t.status === 'missed' ? 'disabled' : '';
+      const tDay = dayId(new Date(t.dueAt));
+      const dayNote = tDay !== today() ? ` • ${dayLabel(tDay)}` : '';
+      return `
+        <div class="task">
+          <button class="check ${cls}" data-act="toggle" data-id="${t.id}" ${dis} aria-label="تم">${mark}</button>
+          <div class="task-body">
+            <div class="task-title ${t.status === 'done' ? 'done' : ''}">${esc(t.title)}</div>
+            <div class="task-meta">الخصم لو مخلصتش: ${money(t.deduction)} • آخر ميعاد ${fmtTime(t.dueAt)}${dayNote}</div>
+            ${t.status === 'missed' ? '<div class="task-meta" style="color:#fca5a5">اتخصم تلقائي — عدّت 9 بالليل والمهمة ما خلصتش</div>' : ''}
+          </div>
+          <span class="pill ${t.status}">${STATUS_LABEL[t.status] || t.status}</span>
+        </div>`;
+    }).join('') : '<div class="empty">مفيش مهام عليك النهاردة 👌</div>';
+  }
+
+  const dedChip = $('#dedChip');
+  if (dedChip) dedChip.textContent = money(wTotal);
+
+  const dedList = $('#dedList');
+  if (dedList) {
+    dedList.innerHTML = wDed.length ? wDed.map((d) => `
+      <div class="row">
+        <div class="row-main">
+          <div class="row-title">${esc(d.taskTitle)}</div>
+          <div class="row-sub">${dayLabel(d.dayId)}</div>
+        </div>
+        <div class="amount">− ${money(d.amount)}</div>
+      </div>`).join('') + `
+      <div class="row" style="background:rgba(245,179,1,0.06)">
+        <div class="row-main"><div class="row-title">إجمالي خصومات الأسبوع</div>
+          <div class="row-sub">من ${dayShort(week())} لحد الخميس</div></div>
+        <div class="amount">− ${money(wTotal)}</div>
+      </div>`
+      : '<div class="empty">مفيش خصومات عليك الأسبوع ده 👏</div>';
+  }
+
+  const notifList = $('#notifList');
+  if (notifList) {
+    notifList.innerHTML = ui.notifications.length ? ui.notifications.map((n) => `
+      <div class="notif ${n.read ? '' : 'unread'}" data-act="read-one" data-id="${n.id}">
+        <span class="dot"></span>
+        <div class="row-main">
+          <div class="n-title">${esc(n.title)}</div>
+          <div class="n-body">${esc(n.body)}</div>
+          <div class="n-time">${fmtDateTime(n.createdAt)}</div>
+        </div>
+      </div>`).join('') : '<div class="empty">مفيش إشعارات لسه</div>';
+  }
+
+  const b1 = $('#badgeTasks');
+  if (b1) {
+    const pending = tToday.filter((t) => t.status === 'open').length;
+    b1.textContent = pending;
+    b1.classList.toggle('hidden', pending === 0);
+  }
+  const b2 = $('#badgeNotif');
+  if (b2) {
+    b2.textContent = unread;
+    b2.classList.toggle('hidden', unread === 0);
+  }
+}
+
+/* ---------------- شاشة صاحب المصنع ---------------- */
+
+/** أقرب ميعاد 9 بالليل جاي: النهاردة لو لسه بدري، وإلا بكرة */
+function nextDue() {
+  const c = cairoNow();
+  if (c.getHours() >= 21) c.setDate(c.getDate() + 1);
+  return { day: ymd(c), time: '21:00' };
+}
+
+function renderAdmin() {
+  const t = ui.adminTab;
+  view().innerHTML = `
+    <div class="tabs">
+      <button class="tab ${t === 'workers' ? 'active' : ''}" data-act="admin-tab" data-tab="workers">العمال</button>
+      <button class="tab ${t === 'tasks' ? 'active' : ''}" data-act="admin-tab" data-tab="tasks">المهام</button>
+      <button class="tab ${t === 'deductions' ? 'active' : ''}" data-act="admin-tab" data-tab="deductions">الخصومات</button>
+    </div>
+
+    <div class="stack">
+      <section class="${t === 'workers' ? '' : 'hidden'}" data-panel="workers">
+        <details class="add-box">
+          <summary>＋ إضافة عامل جديد</summary>
+          <form class="form" id="workerForm">
+            <div class="field"><label>اسم العامل</label><input name="name" placeholder="وليد" required /></div>
+            <div class="grid2">
+              <div class="field"><label>اسم المستخدم</label><input name="username" placeholder="walid" autocapitalize="none" required /></div>
+              <div class="field"><label>كلمة السر</label><input name="password" placeholder="6 حروف/أرقام" required /></div>
+            </div>
+            <div class="grid2">
+              <div class="field"><label>الموبايل (واتساب)</label><input name="phone" inputmode="tel" placeholder="01012345678" /></div>
+              <div class="field"><label>القبض الأسبوعي</label><input name="weeklyBasePay" inputmode="numeric" placeholder="1500" /></div>
+            </div>
+            <p class="err" id="workerErr"></p>
+            <button class="btn btn-gold" type="submit">إضافة العامل</button>
+          </form>
+        </details>
+        <div class="card" style="margin-top:12px"><div id="workerList"></div></div>
+      </section>
+
+      <section class="${t === 'tasks' ? '' : 'hidden'}" data-panel="tasks">
+        <details class="add-box">
+          <summary>＋ إضافة مهمة</summary>
+          <form class="form" id="taskForm">
+            <div class="field"><label>العامل</label><select name="workerUid" id="taskWorker" required></select></div>
+            <div class="field"><label>المهمة</label><input name="title" placeholder="قص 200 متر مشمع" required /></div>
+            <div class="grid2">
+              <div class="field"><label>الخصم لو مخلصتش (ج.م)</label><input name="deduction" inputmode="numeric" value="50" required /></div>
+              <div class="field"><label>آخر ميعاد</label><input name="time" type="time" value="21:00" required /></div>
+            </div>
+            <div class="field"><label>اليوم</label><input name="day" type="date" value="${nextDue().day}" required /></div>
+            <p class="err" id="taskErr"></p>
+            <button class="btn btn-gold" type="submit">إضافة المهمة</button>
+          </form>
+        </details>
+        <div class="stack" id="adminTaskList" style="margin-top:12px"></div>
+      </section>
+
+      <section class="${t === 'deductions' ? '' : 'hidden'}" data-panel="deductions">
+        <div class="card"><div id="adminDedList"></div></div>
+      </section>
+    </div>`;
+}
+
+function paintAdmin() {
+  const workers = ui.workers;
+  const byUid = Object.fromEntries(workers.map((w) => [w.uid, w]));
+  const wDed = weekDeductions(ui.deductions);
+
+  // قائمة العمال
+  const wl = $('#workerList');
+  if (wl) {
+    wl.innerHTML = workers.length ? workers.map((w) => {
+      const mine = tasksForDay(ui.tasks.filter((t) => t.workerUid === w.uid));
+      const open = mine.filter((t) => t.status === 'open').length;
+      const done = mine.filter((t) => t.status === 'done').length;
+      const missed = mine.filter((t) => t.status === 'missed').length;
+      const ded = sum(wDed.filter((d) => d.workerUid === w.uid));
+      return `
+        <div class="row">
+          <div class="row-main">
+            <div class="row-title">${esc(w.name)} <span class="pill" style="margin-inline-start:6px">${esc(w.username)}</span></div>
+            <div class="row-sub">
+              ${w.phone ? `واتساب ${phoneLabel(w.phone)} • ` : ''}${Number(w.weeklyBasePay || 0) > 0 ? `القبض ${money(w.weeklyBasePay)} • ` : ''}
+              النهاردة: ${open} جارية، ${done} خلصت${missed ? `، ${missed} فاتت` : ''}
+            </div>
+            <div class="row-sub" style="color:${ded > 0 ? '#fca5a5' : 'var(--muted)'}">خصومات الأسبوع: ${money(ded)}</div>
+          </div>
+          <button class="btn btn-danger btn-sm" data-act="del-worker" data-id="${w.uid}" data-name="${esc(w.name)}">حذف</button>
+        </div>`;
+    }).join('') : '<div class="empty">لسه مفيش عمال. اضغط «إضافة عامل جديد» فوق.</div>';
+  }
+
+  // قائمة اختيار العامل في فورم المهمة
+  const sel = $('#taskWorker');
+  if (sel) {
+    const cur = sel.value;
+    sel.innerHTML = workers.map((w) => `<option value="${w.uid}">${esc(w.name)}</option>`).join('')
+      || '<option value="">أضف عامل الأول</option>';
+    if (cur) sel.value = cur;
+  }
+
+  // المهام
+  const atl = $('#adminTaskList');
+  if (atl) {
+    if (!workers.length) {
+      atl.innerHTML = '<div class="card"><div class="empty">أضف عامل الأول عشان تضيف مهام.</div></div>';
+    } else {
+      atl.innerHTML = workers.map((w) => {
+        const list = ui.tasks.filter((t) => t.workerUid === w.uid)
+          .sort((a, b) => (a.status === 'done') - (b.status === 'done') || b.dueAt - a.dueAt)
+          .slice(0, 40);
+        if (!list.length) return '';
+        return `
+          <div class="card">
+            <div class="section-title" style="padding:12px 14px 0"><span>${esc(w.name)}</span><span class="chip plain">${taskCountLabel(list.length)}</span></div>
+            ${list.map((t) => `
+              <div class="task">
+                <div class="task-body">
+                  <div class="task-title ${t.status === 'done' ? 'done' : ''}">${esc(t.title)}</div>
+                  <div class="task-meta">${dayLabel(dayId(new Date(t.dueAt)))} — ${fmtTime(t.dueAt)} • خصم ${money(t.deduction)}</div>
+                </div>
+                <span class="pill ${t.status}">${STATUS_LABEL[t.status] || t.status}</span>
+                <div style="display:flex;flex-direction:column;gap:5px">
+                  ${t.status !== 'done' ? `<button class="btn btn-ghost btn-sm" data-act="set-status" data-id="${t.id}" data-status="done">تم</button>` : ''}
+                  ${t.status === 'open' ? `<button class="btn btn-danger btn-sm" data-act="set-status" data-id="${t.id}" data-status="missed">لم يتم</button>` : ''}
+                  <button class="btn btn-ghost btn-sm" data-act="del-task" data-id="${t.id}">حذف</button>
+                </div>
+              </div>`).join('')}
+          </div>`;
+      }).join('') || '<div class="card"><div class="empty">مفيش مهام مضافة لسه.</div></div>';
+    }
+  }
+
+  // الخصومات
+  const adl = $('#adminDedList');
+  if (adl) {
+    const total = sum(wDed);
+    const groups = workers.map((w) => ({ w, list: wDed.filter((d) => d.workerUid === w.uid) }))
+      .filter((g) => g.list.length);
+    adl.innerHTML = `
+      <div class="row" style="background:rgba(245,179,1,0.06)">
+        <div class="row-main"><div class="row-title">إجمالي خصومات الأسبوع</div>
+          <div class="row-sub">من ${dayShort(week())} لحد الخميس</div></div>
+        <div class="amount">− ${money(total)}</div>
+      </div>
+      ${groups.length ? groups.map((g) => `
+        <div class="section-title" style="padding:12px 14px 0"><span>${esc(g.w.name)}</span><span class="chip plain">− ${money(sum(g.list))}</span></div>
+        ${g.list.map((d) => `
+          <div class="row">
+            <div class="row-main">
+              <div class="row-title">${esc(d.taskTitle)}</div>
+              <div class="row-sub">${dayLabel(d.dayId)}</div>
+            </div>
+            <div class="amount">− ${money(d.amount)}</div>
+          </div>`).join('')}
+      `).join('') : '<div class="empty">مفيش خصومات الأسبوع ده.</div>'}`;
+  }
+}
+
+function paint() {
+  if (!profile) return;
+  if (profile.role === 'worker') paintWorker();
+  else if (profile.role === 'admin') paintAdmin();
+}
+
+/* ---------------- الأحداث ---------------- */
+
+document.addEventListener('click', async (ev) => {
+  const el = ev.target.closest('[data-act]');
+  if (!el) return;
+  const act = el.dataset.act;
+
+  if (act === 'login-tab') {
+    $$('[data-act="login-tab"]').forEach((b) => b.classList.toggle('active', b === el));
+    $('#workerForm').classList.toggle('hidden', el.dataset.tab !== 'worker');
+    $('#adminForm').classList.toggle('hidden', el.dataset.tab !== 'admin');
+    return;
+  }
+
+  if (act === 'logout') { await store.logout(); return; }
+
+  if (act === 'tab') {
+    ui.tab = el.dataset.tab;
+    $$('[data-act="tab"]').forEach((b) => b.classList.toggle('active', b === el));
+    $$('[data-panel]').forEach((p) => p.classList.toggle('hidden', p.dataset.panel !== ui.tab));
+    return;
+  }
+
+  if (act === 'admin-tab') {
+    ui.adminTab = el.dataset.tab;
+    renderAdmin();
+    paint();
+    return;
+  }
+
+  if (act === 'toggle') {
+    const t = ui.tasks.find((x) => x.id === el.dataset.id);
+    if (!t) return;
+    if (t.status === 'missed') { toast('المهمة دي اتخصمت خلاص — كلم صاحب المصنع', true); return; }
+    const next = t.status === 'done' ? 'open' : 'done';
+    el.disabled = true;
+    try {
+      await store.setTaskStatus(t.id, next);
+      if (next === 'done') toast('تمام ✔ اتعلّمت خلصت');
+    } catch (e) { toast(authError(e), true); el.disabled = false; }
+    return;
+  }
+
+  if (act === 'read-one') {
+    const n = ui.notifications.find((x) => x.id === el.dataset.id);
+    if (n && !n.read) { try { await store.markNotificationRead(n.id); } catch (e) { /* ignore */ } }
+    return;
+  }
+
+  if (act === 'read-all') {
+    try { await store.markAllRead(profile.uid); toast('اتعلّم كله مقروء'); } catch (e) { toast(authError(e), true); }
+    return;
+  }
+
+  if (act === 'set-status') {
+    try { await store.setTaskStatus(el.dataset.id, el.dataset.status); toast('اتحدثت'); }
+    catch (e) { toast(authError(e), true); }
+    return;
+  }
+
+  if (act === 'del-task') {
+    if (!confirm('تحذف المهمة دي؟')) return;
+    try { await store.removeTask(el.dataset.id); toast('اتحذفت'); } catch (e) { toast(authError(e), true); }
+    return;
+  }
+
+  if (act === 'del-worker') {
+    if (!confirm(`تحذف ${el.dataset.name}؟ هتتشال مهامه وخصوماته من الشاشة.`)) return;
+    try { await store.removeWorker(el.dataset.id); toast('اتحذف'); } catch (e) { toast(authError(e), true); }
+    return;
+  }
+});
+
+document.addEventListener('submit', async (ev) => {
+  const form = ev.target;
+  ev.preventDefault();
+
+  if (form.id === 'workerForm' && !profile) {
+    const btn = form.querySelector('button[type="submit"]');
+    const err = $('#loginErr');
+    err.textContent = '';
+    btn.disabled = true;
+    try {
+      await store.loginWorker(form.username.value, form.password.value);
+    } catch (e) {
+      err.textContent = authError(e);
+    } finally { btn.disabled = false; }
+    return;
+  }
+
+  if (form.id === 'adminForm') {
+    const btn = form.querySelector('button[type="submit"]');
+    const err = $('#adminErr');
+    err.textContent = '';
+    btn.disabled = true;
+    try {
+      await store.loginAdmin();
+    } catch (e) {
+      err.textContent = authError(e);
+    } finally { btn.disabled = false; }
+    return;
+  }
+
+  if (form.id === 'workerForm' && profile && profile.role === 'admin') {
+    const err = $('#workerErr');
+    const btn = form.querySelector('button[type="submit"]');
+    err.textContent = '';
+    btn.disabled = true;
+    try {
+      await store.createWorker({
+        name: form.name.value,
+        username: form.username.value,
+        password: form.password.value,
+        phone: form.phone.value,
+        weeklyBasePay: form.weeklyBasePay.value
+      });
+      form.reset();
+      form.closest('details').open = false;
+      toast('تمت إضافة العامل ✔');
+    } catch (e) {
+      err.textContent = authError(e);
+    } finally { btn.disabled = false; }
+    return;
+  }
+
+  if (form.id === 'taskForm') {
+    const err = $('#taskErr');
+    const btn = form.querySelector('button[type="submit"]');
+    err.textContent = '';
+    if (!form.workerUid.value) { err.textContent = 'أضف عامل الأول'; return; }
+    btn.disabled = true;
+    try {
+      await store.createTask({
+        workerUid: form.workerUid.value,
+        title: form.title.value,
+        deduction: form.deduction.value,
+        dueAt: cairoToMs(form.day.value, form.time.value)
+      });
+      form.title.value = '';
+      form.closest('details').open = false;
+      toast('تمت إضافة المهمة ✔');
+    } catch (e) {
+      err.textContent = authError(e);
+    } finally { btn.disabled = false; }
+  }
+});
+
+/* ---------------- الإقلاع ---------------- */
+
+function attachSubs() {
+  unsubs.forEach((f) => { try { f(); } catch (e) { /* ignore */ } });
+  unsubs = [];
+  if (!profile) return;
+
+  if (profile.role === 'worker') {
+    unsubs.push(store.watchTasks(profile.uid, (l) => { ui.tasks = l; paint(); }));
+    unsubs.push(store.watchDeductions(profile.uid, (l) => { ui.deductions = l; paint(); }));
+    unsubs.push(store.watchNotifications(profile.uid, (l) => { ui.notifications = l; paint(); }));
+  } else if (profile.role === 'admin') {
+    unsubs.push(store.watchWorkers((l) => { ui.workers = l; paint(); }));
+    unsubs.push(store.watchTasks(null, (l) => { ui.tasks = l; paint(); }));
+    unsubs.push(store.watchDeductions(null, (l) => { ui.deductions = l; paint(); }));
+  }
+}
+
+async function boot() {
+  const qp = new URLSearchParams(location.search);
+  if (qp.get('tab')) ui.tab = qp.get('tab');
+  if (qp.get('adminTab')) ui.adminTab = qp.get('adminTab');
+
+  try {
+    await store.init();
+  } catch (e) {
+    console.error(e);
+    toast('مش قادر أوصل للسيرفر، اتأكد من النت', true);
+  }
+
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    navigator.serviceWorker.register('sw.js').catch(() => { /* ignore */ });
+  }
+
+  if (DEMO) {
+    const b = $('#demoBanner');
+    b.classList.remove('hidden');
+    b.innerHTML = 'وضع تجريبي — البيانات محفوظة على الجهاز بس ومش مربوطة بسيرفر.<br>ادخل كعامل: <b>walid</b> — كلمة السر <b>1234</b>';
+  }
+
+  store.onAuth((p) => {
+    profile = p;
+    attachSubs();
+    render();
+  });
+}
+
+boot();

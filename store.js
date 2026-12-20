@@ -1,0 +1,471 @@
+// طبقة البيانات: وضع تجريبي (على الجهاز) + وضع حقيقي (Firebase)
+import { firebaseConfig, IS_CONFIGURED, WORKER_EMAIL_DOMAIN } from './firebase-config.js';
+import { dayId, weekStartId, cairoNow, p2, ymd } from './util.js';
+
+const params = new URLSearchParams(location.search);
+export const DEMO = params.has('demo') || !IS_CONFIGURED;
+export const DEMO_AS = params.get('as'); // للعرض السريع: walid / admin
+
+const AUTH_ERRORS = {
+  'auth/invalid-email': 'اسم المستخدم أو كلمة السر غلط',
+  'auth/user-not-found': 'مفيش حساب بالاسم ده',
+  'auth/wrong-password': 'كلمة السر غلط',
+  'auth/invalid-credential': 'اسم المستخدم أو كلمة السر غلط',
+  'auth/too-many-requests': 'محاولات كتير، استنى شوية وجرب تاني',
+  'auth/email-already-in-use': 'اسم المستخدم ده متاخد، اختار غيره',
+  'auth/weak-password': 'كلمة السر لازم 6 حروف أو أرقام على الأقل',
+  'auth/network-request-failed': 'النت واقع، جرب تاني',
+  'auth/popup-closed-by-user': 'اتقفلت نافذة جوجل قبل ما تخلص',
+  'auth/operation-not-allowed': 'الدخول ده مش مفعّل في إعدادات Firebase',
+  'auth/unauthorized-domain': 'اللينك ده مش مضاف في نطاقات Firebase المسموحة'
+};
+
+export function authError(e) {
+  const code = e && e.code ? e.code : '';
+  return AUTH_ERRORS[code] || (e && e.message ? e.message : 'حصل خطأ، جرب تاني');
+}
+
+/* =========================================================
+   الوضع التجريبي — بيانات محفوظة على الجهاز
+   ========================================================= */
+
+const DKEY = 'elawdy_workers_demo_v1';
+const SKEY = 'elawdy_workers_demo_session_v1';
+const listeners = new Set();
+
+function nowMs() { return Date.now(); }
+function at21(daysFromToday = 0) {
+  const c = cairoNow();
+  c.setDate(c.getDate() + daysFromToday);
+  c.setHours(21, 0, 0, 0);
+  return c.getTime();
+}
+
+function seed() {
+  const t = nowMs();
+  const workers = [
+    { uid: 'w-walid', name: 'وليد', username: 'walid', phone: '201000000001', weeklyBasePay: 1500, active: true, createdAt: t },
+    { uid: 'w-moustafa', name: 'مصطفى', username: 'moustafa', phone: '201000000002', weeklyBasePay: 1400, active: true, createdAt: t },
+    { uid: 'w-islam', name: 'إسلام', username: 'islam', phone: '201000000003', weeklyBasePay: 1300, active: true, createdAt: t }
+  ];
+  const tasks = [
+    { id: 't1', workerUid: 'w-walid', title: 'قص 200 متر مشمع شفاف', deduction: 50, dueAt: at21(0), status: 'open', doneAt: null, createdAt: t },
+    { id: 't2', workerUid: 'w-walid', title: 'تركيب سوستة على 150 شنطة', deduction: 75, dueAt: at21(0), status: 'done', doneAt: t - 3600e3, createdAt: t },
+    { id: 't3', workerUid: 'w-walid', title: 'تجهيز طلب عم عبد الله للتسليم', deduction: 50, dueAt: at21(0), status: 'open', doneAt: null, createdAt: t },
+    { id: 't4', workerUid: 'w-walid', title: 'تقفيل جرار 1000 جرار', deduction: 60, dueAt: at21(-1), status: 'missed', doneAt: null, createdAt: t - 86400e3 },
+    { id: 't5', workerUid: 'w-moustafa', title: 'لحام 40 شنطة', deduction: 50, dueAt: at21(0), status: 'open', doneAt: null, createdAt: t },
+    { id: 't6', workerUid: 'w-islam', title: 'ترتيب المخزن', deduction: 40, dueAt: at21(0), status: 'done', doneAt: t - 7200e3, createdAt: t }
+  ];
+  const deductions = [
+    {
+      id: 'd1', workerUid: 'w-walid', taskId: 't4', taskTitle: 'تقفيل جرار 1000 جرار', amount: 60,
+      dayId: dayId(new Date(t - 86400e3)), weekStart: weekStartId(new Date(t - 86400e3)), createdAt: t - 86400e3, notified: true
+    },
+    {
+      id: 'd2', workerUid: 'w-moustafa', taskId: 't0', taskTitle: 'تسليم طلب المعرض', amount: 50,
+      dayId: dayId(new Date(t - 2 * 86400e3)), weekStart: weekStartId(new Date(t - 2 * 86400e3)), createdAt: t - 2 * 86400e3, notified: true
+    }
+  ];
+  const notifications = [
+    {
+      id: 'n1', workerUid: 'w-walid', type: 'deduction',
+      title: 'تم خصم 60 ج.م',
+      body: 'بسبب عدم إكمال مهمة «تقفيل جرار 1000 جرار» قبل الساعة 9 بالليل.',
+      read: false, createdAt: t - 86400e3
+    },
+    {
+      id: 'n2', workerUid: 'w-walid', type: 'task',
+      title: 'عندك 2 مهام النهاردة',
+      body: 'آخر ميعاد 9 بالليل. علّم على اللي خلصته.',
+      read: false, createdAt: t - 3600e3
+    }
+  ];
+  return { workers, tasks, deductions, notifications, settings: { dueTime: '21:00', defaultDeduction: 50 } };
+}
+
+function loadDemo() {
+  try {
+    const raw = localStorage.getItem(DKEY);
+    if (raw) return JSON.parse(raw);
+  } catch (e) { /* ignore */ }
+  const s = seed();
+  saveDemo(s);
+  return s;
+}
+
+let demoState = null;
+function state() { if (!demoState) demoState = loadDemo(); return demoState; }
+function saveDemo(s) {
+  demoState = s;
+  try { localStorage.setItem(DKEY, JSON.stringify(s)); } catch (e) { /* ignore */ }
+}
+function emit() { for (const fn of [...listeners]) { try { fn(); } catch (e) { console.error(e); } } }
+function subscribe(cb) { listeners.add(cb); return () => listeners.delete(cb); }
+function uid(prefix) { return `${prefix}-${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36).slice(-3)}`; }
+
+function demoSession() {
+  try { return JSON.parse(localStorage.getItem(SKEY) || 'null'); } catch (e) { return null; }
+}
+function setDemoSession(s) {
+  if (s) localStorage.setItem(SKEY, JSON.stringify(s));
+  else localStorage.removeItem(SKEY);
+}
+
+const demoAuthListeners = new Set();
+function demoAuthProfile() {
+  const s = demoSession();
+  if (!s) return null;
+  if (s.role === 'admin') return { uid: 'admin', role: 'admin', name: 'صاحب المصنع' };
+  const w = state().workers.find((x) => x.uid === s.uid);
+  if (!w) return null;
+  return { uid: w.uid, role: 'worker', name: w.name, username: w.username, phone: w.phone, weeklyBasePay: w.weeklyBasePay || 0 };
+}
+
+const demo = {
+  mode: 'demo',
+  async init() {
+    if (DEMO_AS === 'admin') setDemoSession({ role: 'admin' });
+    if (DEMO_AS && DEMO_AS !== 'admin') {
+      const w = state().workers.find((x) => x.username === DEMO_AS);
+      if (w) setDemoSession({ role: 'worker', uid: w.uid });
+    }
+  },
+  onAuth(cb) {
+    demoAuthListeners.add(cb);
+    cb(demoAuthProfile());
+    return () => demoAuthListeners.delete(cb);
+  },
+  current() { return demoAuthProfile(); },
+  async loginWorker(username, password) {
+    const u = String(username || '').trim().toLowerCase();
+    const w = state().workers.find((x) => x.username.toLowerCase() === u);
+    if (!w) throw new Error('مفيش عامل بالاسم ده');
+    if (String(password) !== '1234') throw new Error('كلمة السر غلط (في العرض التجريبي: 1234)');
+    setDemoSession({ role: 'worker', uid: w.uid });
+    for (const cb of demoAuthListeners) cb(demoAuthProfile());
+    return demoAuthProfile();
+  },
+  async loginAdmin() {
+    setDemoSession({ role: 'admin' });
+    for (const cb of demoAuthListeners) cb(demoAuthProfile());
+    return demoAuthProfile();
+  },
+  async logout() {
+    setDemoSession(null);
+    for (const cb of demoAuthListeners) cb(null);
+  },
+  async createWorker({ name, username, password, phone, weeklyBasePay }) {
+    const s = state();
+    const u = String(username).trim().toLowerCase();
+    if (s.workers.some((w) => w.username.toLowerCase() === u)) throw new Error('اسم المستخدم ده متاخد');
+    if (String(password || '').length < 4) throw new Error('كلمة السر لازم 4 حروف على الأقل');
+    s.workers.push({
+      uid: uid('w'), name: String(name).trim(), username: u, phone: String(phone || '').replace(/\D/g, ''),
+      weeklyBasePay: Number(weeklyBasePay || 0), active: true, createdAt: nowMs()
+    });
+    saveDemo(s); emit();
+  },
+  async updateWorker(wid, patch) {
+    const s = state();
+    const w = s.workers.find((x) => x.uid === wid);
+    if (w) Object.assign(w, patch);
+    saveDemo(s); emit();
+  },
+  async removeWorker(wid) {
+    const s = state();
+    s.workers = s.workers.filter((w) => w.uid !== wid);
+    s.tasks = s.tasks.filter((t) => t.workerUid !== wid);
+    s.deductions = s.deductions.filter((d) => d.workerUid !== wid);
+    s.notifications = s.notifications.filter((n) => n.workerUid !== wid);
+    saveDemo(s); emit();
+  },
+  watchWorkers(cb) {
+    const run = () => cb(state().workers.slice().sort((a, b) => a.name.localeCompare(b.name, 'ar')));
+    run();
+    return subscribe(run);
+  },
+  watchTasks(workerUid, cb) {
+    const run = () => {
+      const list = state().tasks
+        .filter((t) => !workerUid || t.workerUid === workerUid)
+        .slice().sort((a, b) => b.dueAt - a.dueAt);
+      cb(list);
+    };
+    run();
+    return subscribe(run);
+  },
+  async createTask({ workerUid, title, deduction, dueAt }) {
+    const s = state();
+    s.tasks.push({
+      id: uid('t'), workerUid, title: String(title).trim(), deduction: Number(deduction || 0),
+      dueAt: Number(dueAt), status: 'open', doneAt: null, createdAt: nowMs()
+    });
+    saveDemo(s); emit();
+  },
+  async setTaskStatus(taskId, status) {
+    const s = state();
+    const t = s.tasks.find((x) => x.id === taskId);
+    if (!t) return;
+    t.status = status;
+    t.doneAt = status === 'done' ? nowMs() : null;
+    saveDemo(s); emit();
+  },
+  async removeTask(taskId) {
+    const s = state();
+    s.tasks = s.tasks.filter((t) => t.id !== taskId);
+    saveDemo(s); emit();
+  },
+  watchDeductions(workerUid, cb) {
+    const run = () => {
+      const list = state().deductions
+        .filter((d) => !workerUid || d.workerUid === workerUid)
+        .slice().sort((a, b) => b.createdAt - a.createdAt);
+      cb(list);
+    };
+    run();
+    return subscribe(run);
+  },
+  watchNotifications(workerUid, cb) {
+    const run = () => {
+      const list = state().notifications
+        .filter((n) => !workerUid || n.workerUid === workerUid)
+        .slice().sort((a, b) => b.createdAt - a.createdAt);
+      cb(list);
+    };
+    run();
+    return subscribe(run);
+  },
+  async markNotificationRead(id) {
+    const s = state();
+    const n = s.notifications.find((x) => x.id === id);
+    if (n) n.read = true;
+    saveDemo(s); emit();
+  },
+  async markAllRead(workerUid) {
+    const s = state();
+    s.notifications.forEach((n) => { if (n.workerUid === workerUid) n.read = true; });
+    saveDemo(s); emit();
+  },
+  async loadSettings() { return state().settings; },
+  async saveSettings(patch) { const s = state(); Object.assign(s.settings, patch); saveDemo(s); emit(); }
+};
+
+/* =========================================================
+   الوضع الحقيقي — Firebase
+   ========================================================= */
+
+const live = {
+  mode: 'firebase',
+  _fb: null,
+  _profile: null,
+
+  async init() {
+    const [appMod, authMod, fsMod] = await Promise.all([
+      import('https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js'),
+      import('https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js'),
+      import('https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js')
+    ]);
+    const app = appMod.initializeApp(firebaseConfig);
+    this._fb = { app, appMod, authMod, fsMod, auth: authMod.getAuth(app), db: fsMod.getFirestore(app) };
+  },
+
+  _d(path, id) { const { db, fsMod } = this._fb; return fsMod.doc(db, path, id); },
+  _c(path) { const { db, fsMod } = this._fb; return fsMod.collection(db, path); },
+
+  async _profileFor(user) {
+    const { fsMod } = this._fb;
+    if (!user) return null;
+    const adminSnap = await fsMod.getDoc(this._d('admins', user.uid));
+    if (adminSnap.exists()) {
+      return { uid: user.uid, role: 'admin', name: 'صاحب المصنع', email: user.email || '' };
+    }
+    const wSnap = await fsMod.getDoc(this._d('workers', user.uid));
+    if (wSnap.exists()) {
+      const d = wSnap.data();
+      return {
+        uid: user.uid, role: 'worker', name: d.name || 'عامل', username: d.username || '',
+        phone: d.phone || '', weeklyBasePay: Number(d.weeklyBasePay || 0)
+      };
+    }
+    return { uid: user.uid, role: 'unknown', email: user.email || '' };
+  },
+
+  onAuth(cb) {
+    const { authMod, auth } = this._fb;
+    return authMod.onAuthStateChanged(auth, async (user) => {
+      if (!user) { this._profile = null; cb(null); return; }
+      try {
+        this._profile = await this._profileFor(user);
+      } catch (e) {
+        console.error(e);
+        this._profile = { uid: user.uid, role: 'unknown', email: user.email || '', error: e.message };
+      }
+      cb(this._profile);
+    });
+  },
+
+  current() { return this._profile; },
+
+  async loginWorker(username, password) {
+    const { authMod, auth } = this._fb;
+    const email = `${String(username).trim().toLowerCase()}@${WORKER_EMAIL_DOMAIN}`;
+    await authMod.signInWithEmailAndPassword(auth, email, password);
+  },
+
+  async loginAdmin() {
+    const { authMod, auth } = this._fb;
+    const provider = new authMod.GoogleAuthProvider();
+    await authMod.signInWithPopup(auth, provider);
+  },
+
+  async logout() {
+    const { authMod, auth } = this._fb;
+    await authMod.signOut(auth);
+  },
+
+  async createWorker({ name, username, password, phone, weeklyBasePay }) {
+    const { appMod, authMod, fsMod } = this._fb;
+    const email = `${String(username).trim().toLowerCase()}@${WORKER_EMAIL_DOMAIN}`;
+    const secName = `create-${Date.now()}`;
+    const secApp = appMod.initializeApp(firebaseConfig, secName);
+    let uid;
+    try {
+      const secAuth = authMod.getAuth(secApp);
+      const cred = await authMod.createUserWithEmailAndPassword(secAuth, email, password);
+      uid = cred.user.uid;
+      await authMod.signOut(secAuth);
+    } finally {
+      try { await appMod.deleteApp(secApp); } catch (e) { /* ignore */ }
+    }
+    await fsMod.setDoc(this._d('workers', uid), {
+      name: String(name).trim(),
+      username: String(username).trim().toLowerCase(),
+      phone: String(phone || '').replace(/\D/g, ''),
+      weeklyBasePay: Number(weeklyBasePay || 0),
+      active: true,
+      createdAt: fsMod.serverTimestamp()
+    });
+    return uid;
+  },
+
+  async updateWorker(wid, patch) {
+    const { fsMod } = this._fb;
+    await fsMod.updateDoc(this._d('workers', wid), patch);
+  },
+
+  async removeWorker(wid) {
+    const { fsMod } = this._fb;
+    await fsMod.deleteDoc(this._d('workers', wid));
+  },
+
+  watchWorkers(cb) {
+    const { fsMod } = this._fb;
+    return fsMod.onSnapshot(this._c('workers'), (snap) => {
+      const list = snap.docs.map((d) => ({ uid: d.id, ...d.data() }))
+        .sort((a, b) => String(a.name).localeCompare(String(b.name), 'ar'));
+      cb(list);
+    }, (e) => console.error('workers', e));
+  },
+
+  watchTasks(workerUid, cb) {
+    const { fsMod, db } = this._fb;
+    const base = workerUid
+      ? fsMod.query(this._c('tasks'), fsMod.where('workerUid', '==', workerUid))
+      : this._c('tasks');
+    return fsMod.onSnapshot(base, (snap) => {
+      const list = snap.docs.map((d) => {
+        const v = d.data();
+        return {
+          id: d.id, workerUid: v.workerUid, title: v.title, deduction: Number(v.deduction || 0),
+          dueAt: v.dueAt && v.dueAt.toMillis ? v.dueAt.toMillis() : Number(v.dueAt || 0),
+          status: v.status || 'open',
+          doneAt: v.doneAt && v.doneAt.toMillis ? v.doneAt.toMillis() : (v.doneAt || null),
+          createdAt: v.createdAt && v.createdAt.toMillis ? v.createdAt.toMillis() : 0
+        };
+      }).sort((a, b) => b.dueAt - a.dueAt);
+      cb(list);
+    }, (e) => console.error('tasks', e));
+  },
+
+  async createTask({ workerUid, title, deduction, dueAt }) {
+    const { fsMod } = this._fb;
+    await fsMod.addDoc(this._c('tasks'), {
+      workerUid, title: String(title).trim(), deduction: Number(deduction || 0),
+      dueAt: fsMod.Timestamp.fromMillis(Number(dueAt)),
+      status: 'open', doneAt: null, createdAt: fsMod.serverTimestamp()
+    });
+  },
+
+  async setTaskStatus(taskId, status) {
+    const { fsMod } = this._fb;
+    await fsMod.updateDoc(this._d('tasks', taskId), {
+      status,
+      doneAt: status === 'done' ? fsMod.Timestamp.fromMillis(Date.now()) : null
+    });
+  },
+
+  async removeTask(taskId) {
+    const { fsMod } = this._fb;
+    await fsMod.deleteDoc(this._d('tasks', taskId));
+  },
+
+  watchDeductions(workerUid, cb) {
+    const { fsMod } = this._fb;
+    const base = workerUid
+      ? fsMod.query(this._c('deductions'), fsMod.where('workerUid', '==', workerUid))
+      : this._c('deductions');
+    return fsMod.onSnapshot(base, (snap) => {
+      const list = snap.docs.map((d) => {
+        const v = d.data();
+        return {
+          id: d.id, workerUid: v.workerUid, taskTitle: v.taskTitle, amount: Number(v.amount || 0),
+          dayId: v.dayId, weekStart: v.weekStart,
+          createdAt: v.createdAt && v.createdAt.toMillis ? v.createdAt.toMillis() : 0
+        };
+      }).sort((a, b) => b.createdAt - a.createdAt);
+      cb(list);
+    }, (e) => console.error('deductions', e));
+  },
+
+  watchNotifications(workerUid, cb) {
+    const { fsMod } = this._fb;
+    const base = workerUid
+      ? fsMod.query(this._c('notifications'), fsMod.where('workerUid', '==', workerUid))
+      : this._c('notifications');
+    return fsMod.onSnapshot(base, (snap) => {
+      const list = snap.docs.map((d) => {
+        const v = d.data();
+        return {
+          id: d.id, workerUid: v.workerUid, type: v.type, title: v.title, body: v.body, read: !!v.read,
+          createdAt: v.createdAt && v.createdAt.toMillis ? v.createdAt.toMillis() : 0
+        };
+      }).sort((a, b) => b.createdAt - a.createdAt);
+      cb(list);
+    }, (e) => console.error('notifications', e));
+  },
+
+  async markNotificationRead(id) {
+    const { fsMod } = this._fb;
+    await fsMod.updateDoc(this._d('notifications', id), { read: true });
+  },
+
+  async markAllRead(workerUid) {
+    const { fsMod } = this._fb;
+    const snap = await fsMod.getDocs(fsMod.query(this._c('notifications'), fsMod.where('workerUid', '==', workerUid)));
+    await Promise.all(snap.docs.filter((d) => !d.data().read)
+      .map((d) => fsMod.updateDoc(d.ref, { read: true })));
+  },
+
+  async loadSettings() {
+    const { fsMod } = this._fb;
+    const snap = await fsMod.getDoc(this._d('settings', 'app'));
+    return snap.exists() ? snap.data() : { dueTime: '21:00', defaultDeduction: 50 };
+  },
+
+  async saveSettings(patch) {
+    const { fsMod } = this._fb;
+    await fsMod.setDoc(this._d('settings', 'app'), patch, { merge: true });
+  }
+};
+
+export const store = DEMO ? demo : live;
