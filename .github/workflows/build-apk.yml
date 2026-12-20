@@ -31,7 +31,15 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-34" "build-tools;34.0.0" > /dev/null
           echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
       - name: Install bubblewrap
-        run: npm i -g @bubblewrap/cli
+        run: |
+          npm i -g @bubblewrap/cli
+          mkdir -p "$HOME/.bubblewrap"
+          python3 - <<EOF
+import json, os
+cfg = {"jdkPath": os.environ["JAVA_HOME"], "androidSdkPath": os.environ["ANDROID_HOME"]}
+open(os.path.expanduser("~/.bubblewrap/config.json"), "w").write(json.dumps(cfg))
+print("bubblewrap config", cfg)
+EOF
       - name: Keystore
         run: |
           keytool -genkeypair -v -keystore android.keystore -alias elawdy \
