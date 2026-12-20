@@ -1,4 +1,4 @@
-// واجهة تطبيق العمال — مصنع العوضي
+// واجهة تطبيق العمال — العوضي للاستيراد والتجارة
 import { store, DEMO, authError } from './store.js';
 import {
   dayId, weekStartId, dayLabel, dayShort, fmtTime, fmtDateTime, money,
@@ -83,7 +83,7 @@ function render() {
 
   if (!profile) {
     $('#brandTitle').textContent = 'تطبيق العمال';
-    $('#brandSub').textContent = 'مصنع العوضي للشنط';
+    $('#brandSub').textContent = 'العوضي للاستيراد والتجارة';
     renderLogin();
     return;
   }
@@ -108,7 +108,7 @@ function render() {
 
   // حساب جوجل مش متسجل كصاحب المصنع
   $('#brandTitle').textContent = 'تطبيق العمال';
-  $('#brandSub').textContent = 'مصنع العوضي للشنط';
+  $('#brandSub').textContent = 'العوضي للاستيراد والتجارة';
   $('#headerChip').classList.add('hidden');
   view().innerHTML = `
     <div class="card login-wrap">

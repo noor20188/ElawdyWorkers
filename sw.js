@@ -1,5 +1,5 @@
 // service worker بسيط: يخلي التطبيق يتنزّل على الموبايل ويفتح بسرعة
-const CACHE = 'elawdy-workers-v3';
+const CACHE = 'elawdy-workers-v4';
 const ASSETS = [
   './', './index.html', './style.css', './logo.png', './manifest.json',
   './icon-192.png', './icon-512.png',

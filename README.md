@@ -1,4 +1,4 @@
-# Elawdy Workers — تطبيق عمال مصنع العوضي
+# Elawdy Workers — تطبيق عمال العوضي للاستيراد والتجارة
 
 تطبيق ويب بسيط (بدون build) بيتنشر على GitHub Pages:
 
@@ -21,7 +21,7 @@ python3 -m http.server 8080
 
 ```
 index.html          شاشة واحدة لكل الأدوار
-style.css           هوية مصنع العوضي (كحلي + ذهبي)
+style.css           هوية العوضي للاستيراد والتجارة (كحلي + ذهبي)
 app.js           الواجهة
 store.js         البيانات: تجريبي (localStorage) أو Firebase
 util.js          توقيت القاهرة + أسبوع القبض

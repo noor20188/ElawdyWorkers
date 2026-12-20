@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "تطبيق عمال مصنع العوضي — مهام وخصومات وإشعارات",
+  "description": "تطبيق عمال العوضي للاستيراد والتجارة — مهام وخصومات وإشعارات",
   "scripts": {
     "close-day": "node close-day.mjs",
     "serve": "python3 -m http.server 8080"
