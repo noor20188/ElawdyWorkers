@@ -38,7 +38,13 @@ jobs:
           fi
           gcloud storage buckets describe gs://elawdy-workers.firebasestorage.app || true
 
-      - name: نشر القواعد
+      - name: نشر قواعد Firestore
         run: |
           export GOOGLE_APPLICATION_CREDENTIALS=/tmp/sa.json
-          npx --yes firebase-tools@13 deploy --only firestore:rules,storage --project elawdy-workers --non-interactive
+          npx --yes firebase-tools@13 deploy --only firestore:rules --project elawdy-workers --non-interactive
+
+      - name: محاولة نشر قواعد Storage (لو Storage متاح)
+        continue-on-error: true
+        run: |
+          export GOOGLE_APPLICATION_CREDENTIALS=/tmp/sa.json
+          npx --yes firebase-tools@13 deploy --only storage --project elawdy-workers --non-interactive

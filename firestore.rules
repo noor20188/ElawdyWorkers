@@ -80,6 +80,29 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // النواقص — العامل يسجل نواقصه هو بس، وصاحب المصنع يشوف الكل ويعلّم «تم»
+    match /shortages/{id} {
+      allow read: if isAdmin()
+        || (request.auth != null && resource.data.workerUid == request.auth.uid);
+      allow create: if request.auth != null
+        && (isAdmin() || request.resource.data.workerUid == request.auth.uid);
+      allow update: if isAdmin()
+        || (request.auth != null
+            && resource.data.workerUid == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text']));
+      allow delete: if isAdmin();
+
+      // تسجيل الصوت محفوظ في Firestore كقطع base64 (مفيش Storage متاح على الخطة دي)
+      match /audio/{chunk} {
+        allow read: if isAdmin()
+          || (request.auth != null
+              && get(/databases/$(db)/documents/shortages/$(id)).data.workerUid == request.auth.uid);
+        allow create: if request.auth != null
+          && get(/databases/$(db)/documents/shortages/$(id)).data.workerUid == request.auth.uid;
+        allow update, delete: if false;
+      }
+    }
+
     // أي حاجة تانية: ممنوعة
     match /{document=**} {
       allow read, write: if false;
