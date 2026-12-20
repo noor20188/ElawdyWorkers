@@ -1,9 +1,9 @@
 // واجهة تطبيق العمال — العوضي للاستيراد والتجارة
-import { store, DEMO, authError } from './store.js?v=12';
+import { store, DEMO, authError } from './store.js?v=13';
 import {
   dayId, weekStartId, dayLabel, dayShort, fmtTime, fmtDateTime, money,
   cairoNow, cairoToMs, ymd, p2, fromDayId
-} from './util.js?v=12';
+} from './util.js?v=13';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -242,7 +242,7 @@ function feedItems() {
     }
   }
   for (const d of ui.deductions) {
-    const ts = d.createdAt || (d.dayId ? cairoToMs(d.dayId, '21:00') : 0);
+    const ts = d.createdAt || (d.dayId ? cairoToMs(d.dayId, '00:00') : 0);
     out.push({ id: 'd-' + d.id, kind: 'ded', body: d.taskTitle || 'خصم مهمة', amount: Number(d.amount || 0), ts });
   }
   for (const a of ui.advances) {
