@@ -1,9 +1,9 @@
 // واجهة تطبيق العمال — العوضي للاستيراد والتجارة
-import { store, DEMO, authError } from './store.js?v=16';
+import { store, DEMO, authError } from './store.js?v=17';
 import {
   dayId, weekStartId, dayLabel, dayShort, fmtTime, fmtDateTime, money,
   cairoNow, cairoToMs, ymd, p2, fromDayId
-} from './util.js?v=16';
+} from './util.js?v=17';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -159,7 +159,7 @@ function renderLogin() {
         <form class="form hidden" id="adminPassForm">
           <div class="field">
             <label for="adminUser">اسم المستخدم</label>
-            <input id="adminUser" name="username" autocomplete="username" autocapitalize="none" value="owner" required />
+            <input id="adminUser" name="username" autocomplete="username" autocapitalize="none" value="nour" required />
           </div>
           <div class="field">
             <label for="adminPass">كلمة السر</label>
