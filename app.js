@@ -1,9 +1,9 @@
 // واجهة تطبيق العمال — العوضي للاستيراد والتجارة
-import { store, DEMO, authError } from './store.js?v=26';
+import { store, DEMO, authError } from './store.js?v=27';
 import {
   dayId, weekStartId, dayLabel, dayShort, fmtTime, fmtDateTime, money,
   cairoNow, cairoToMs, ymd, p2, fromDayId
-} from './util.js?v=26';
+} from './util.js?v=27';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -13,7 +13,7 @@ let unsubs = [];
 const ui = {
   tab: 'tasks',        // worker: tasks | deductions | notifications
   adminTab: 'workers', // admin: workers | tasks | deductions
-  workers: [], tasks: [], deductions: [], advances: [], notifications: [], shortages: [], deliveries: [],
+  workers: [], tasks: [], deductions: [], advances: [], notifications: [], shortages: [],
   busy: false
 };
 
@@ -199,7 +199,6 @@ function renderWorker() {
 
     <div class="tabs">
       <button class="tab ${ui.tab === 'tasks' ? 'active' : ''}" data-act="tab" data-tab="tasks">مهامي <span class="badge hidden" id="badgeTasks"></span></button>
-      <button class="tab ${ui.tab === 'delivery' ? 'active' : ''}" data-act="tab" data-tab="delivery">تسليم</button>
       <button class="tab ${ui.tab === 'shortages' ? 'active' : ''}" data-act="tab" data-tab="shortages">النواقص</button>
       <button class="tab ${ui.tab === 'deductions' ? 'active' : ''}" data-act="tab" data-tab="deductions">حسابي</button>
       <button class="tab ${ui.tab === 'notifications' ? 'active' : ''}" data-act="tab" data-tab="notifications">الإشعارات <span class="badge hidden" id="badgeNotif"></span></button>
@@ -209,30 +208,6 @@ function renderWorker() {
       <section class="card ${ui.tab === 'tasks' ? '' : 'hidden'}" data-panel="tasks">
         <div class="section-title" style="padding:12px 14px 0"><span>مهام النهاردة</span><span class="chip plain" id="tasksChip">—</span></div>
         <div id="taskList"></div>
-      </section>
-
-      <section class="card ${ui.tab === 'delivery' ? '' : 'hidden'}" data-panel="delivery">
-        <div class="section-title" style="padding:12px 14px 0"><span>تسليم لعميل</span><span class="chip plain" id="dlvChip">—</span></div>
-        <form class="form" id="deliveryForm">
-          <div class="field">
-            <label>اسم العميل</label>
-            <input name="customer" list="custList" placeholder="اكتب اسم العميل" autocomplete="off" required />
-            <datalist id="custList"></datalist>
-          </div>
-          <div class="grid2">
-            <div class="field"><label>المبلغ (ج.م) — لو فيه فلوس</label><input name="amount" inputmode="numeric" placeholder="0" /></div>
-            <div class="field"><label>ملاحظة قصيرة</label><input name="note" placeholder="مثال: ٣ شنط" /></div>
-          </div>
-          <div class="field">
-            <label>صورة البون أو الشنط (اختياري)</label>
-            <input type="file" name="photo" accept="image/*" capture="environment" />
-            <span class="hint" id="photoHint">صوّر البون أو الشنط — الصورة بتحميك.</span>
-          </div>
-          <div id="dlvVoice"></div>
-          <p class="err" id="deliveryErr"></p>
-          <button class="btn btn-gold btn-block" type="submit">سجّل التسليم ✔</button>
-        </form>
-        <div id="dlvList"></div>
       </section>
 
       <section class="card ${ui.tab === 'shortages' ? '' : 'hidden'}" data-panel="shortages">
@@ -267,7 +242,7 @@ function renderWorker() {
 
 /* ---------------- سجل الإشعارات (مشتق من المهام والخصومات والسلف) ---------------- */
 
-const FEED_LABEL = { task: 'مهمة جديدة', missed: 'مهمة لم تُنجز', ded: 'خصم', adv: 'سلفة', delivery: 'تسليم', 'delivery-remind': 'تذكير تسليم' };
+const FEED_LABEL = { task: 'مهمة جديدة', missed: 'مهمة لم تُنجز', ded: 'خصم', adv: 'سلفة' };
 
 const seenKey = () => `elawdy:notifSeen:${profile ? profile.uid : 'anon'}`;
 const getSeen = () => { try { return Number(localStorage.getItem(seenKey()) || 0); } catch (e) { return 0; } };
@@ -292,23 +267,6 @@ function feedItems() {
   for (const a of ui.advances) {
     out.push({ id: 'a-' + a.id, kind: 'adv', body: a.note || 'سلفة', amount: Number(a.amount || 0), ts: a.createdAt || 0 });
   }
-  for (const d of (ui.deliveries || [])) {
-    const ms = d.createdAt && d.createdAt.toMillis ? d.createdAt.toMillis() : Number(d.createdAt || 0);
-    out.push({
-      id: 'dl-' + d.id, kind: 'delivery',
-      body: `${d.customer || 'عميل'}${d.note ? ' • ' + d.note : ''}`,
-      amount: Number(d.amount || 0) || null, ts: ms
-    });
-  }
-  // تذكير: مفيش تسليم مسجل النهاردة
-  const todayId = dayId();
-  if (!(ui.deliveries || []).some((d) => d.dayId === todayId) && cairoNow().getHours() >= 12) {
-    out.push({
-      id: 'dlv-remind-' + todayId, kind: 'delivery-remind',
-      body: 'لسه مسجلتش تسليم النهاردة — لو سلمت حاجة سجلها عشان متتنسيش',
-      amount: null, ts: cairoToMs(todayId, '12:00')
-    });
-  }
   return out.filter((x) => x.ts).sort((a, b) => b.ts - a.ts);
 }
 
@@ -316,8 +274,7 @@ function feedItems() {
 
 const rec = {
   state: 'idle', mediaRec: null, chunks: [], stream: null, blob: null, url: null,
-  startedAt: 0, timer: null, secs: 0, mime: 'audio/webm', painted: '', audioEl: null,
-  target: 'shortage'
+  startedAt: 0, timer: null, secs: 0, mime: 'audio/webm', painted: '', audioEl: null
 };
 
 function recReset() {
@@ -329,7 +286,6 @@ function recReset() {
 }
 
 function paintRec() {
-  if (rec.target === 'delivery') { paintDelivery(); return; }
   const box = $('#recBox');
   if (!box) return;
   const key = rec.state;
@@ -500,169 +456,9 @@ function paintAdminShortages() {
     </div>`).join('') : '<div class="empty">مفيش نواقص مسجلة.</div>';
 }
 
-/* ---------------- التسليمات ---------------- */
-
-const dlvSeenKey = () => `elawdy:dlvSeen:${profile ? profile.uid : 'anon'}`;
-const dlvSeen = () => { try { return Number(localStorage.getItem(dlvSeenKey()) || 0); } catch (e) { return 0; } };
-const dlvSeenSet = (ms) => { try { localStorage.setItem(dlvSeenKey(), String(ms)); } catch (e) { /* ignore */ } };
-
-const dlvMs = (d) => (d.createdAt && d.createdAt.toMillis ? d.createdAt.toMillis() : Number(d.createdAt || 0));
-
-async function compressImage(file, max = 1024, q = 0.72) {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = await new Promise((res, rej) => {
-      const i = new Image();
-      i.onload = () => res(i);
-      i.onerror = rej;
-      i.src = url;
-    });
-    const scale = Math.min(1, max / Math.max(img.width || 1, img.height || 1));
-    const c = document.createElement('canvas');
-    c.width = Math.max(1, Math.round((img.width || 1) * scale));
-    c.height = Math.max(1, Math.round((img.height || 1) * scale));
-    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-    return await new Promise((res) => c.toBlob(res, 'image/jpeg', q));
-  } finally {
-    try { URL.revokeObjectURL(url); } catch (e) { /* ignore */ }
-  }
-}
-
-function dlvVoiceHtml() {
-  if (rec.target !== 'delivery') {
-    return `<button type="button" class="btn btn-ghost btn-sm" data-act="dlv-rec">🎤 ملاحظة صوتية (اختياري)</button>`;
-  }
-  if (rec.state === 'recording') {
-    return `<button type="button" class="btn btn-danger btn-sm" data-act="rec-stop">⏹ وقّف التسجيل</button>`;
-  }
-  if (rec.state === 'ready') {
-    return `<div style="margin-top:6px">
-      <audio controls src="${rec.url}" style="width:100%"></audio>
-      <button type="button" class="btn btn-ghost btn-sm" data-act="dlv-rec-clear" style="margin-top:6px">امسح التسجيل</button>
-    </div>`;
-  }
-  return `<button type="button" class="btn btn-ghost btn-sm" data-act="dlv-rec">🎤 ملاحظة صوتية (اختياري)</button>`;
-}
-
-function paintDelivery() {
-  const list = ui.deliveries || [];
-  const vb = $('#dlvVoice');
-  if (vb) vb.innerHTML = dlvVoiceHtml();
-
-  const dl = $('#custList');
-  if (dl) {
-    const names = [...new Set(list.map((d) => String(d.customer || '').trim()).filter(Boolean))];
-    dl.innerHTML = names.map((n) => `<option value="${esc(n)}"></option>`).join('');
-  }
-
-  const todayId = today();
-  const todayList = list.filter((d) => d.dayId === todayId);
-  const total = todayList.reduce((sum, d) => sum + Number(d.amount || 0), 0);
-  const chip = $('#dlvChip');
-  if (chip) chip.textContent = todayList.length ? `${todayList.length} النهاردة` : 'مفيش النهاردة';
-
-  const el = $('#dlvList');
-  if (!el) return;
-  const row = (d) => `
-    <div class="row" data-dlv="${d.id}">
-      <div class="row-main">
-        <div class="row-title">${esc(d.customer || 'عميل')}${Number(d.amount || 0) > 0 ? ` — ${money(d.amount)}` : ''}</div>
-        <div class="row-sub">${dayLabel(d.dayId)} • ${fmtTime(dlvMs(d))}${d.note ? ` • ${esc(d.note)}` : ''}</div>
-        <div class="dlv-media" data-media="${d.id}"></div>
-      </div>
-      <div class="row-side">
-        ${d.photoChunks ? `<button class="btn btn-ghost btn-sm" data-act="dlv-photo" data-id="${d.id}">📷 صورة</button>` : ''}
-        ${d.audioChunks ? `<button class="btn btn-ghost btn-sm" data-act="dlv-audio" data-id="${d.id}">▶ صوت</button>` : ''}
-        <button class="btn btn-danger btn-sm" data-act="dlv-del" data-id="${d.id}">مسح</button>
-      </div>
-    </div>`;
-
-  el.innerHTML = `
-    <div class="row" style="background:rgba(245,179,1,0.06)">
-      <div class="row-main"><div class="row-title">تسليمات النهاردة</div><div class="row-sub">${todayList.length ? `${todayList.length} تسليم` : 'لسه مفيش تسليم النهاردة'}</div></div>
-      <div class="amount ok">${money(total)}</div>
-    </div>
-    ${list.length ? list.slice(0, 30).map(row).join('') : '<div class="empty">لو سلمت حاجة لعميل سجلها هنا — العميل والمبلغ وصورة البون.</div>'}`;
-}
-
-function paintAdminDeliveries() {
-  const list = (ui.deliveries || []).slice();
-  const todayId = today();
-  const todayList = list.filter((d) => d.dayId === todayId);
-  const total = todayList.reduce((sum, d) => sum + Number(d.amount || 0), 0);
-  const seen = dlvSeen();
-  const unseen = list.filter((d) => dlvMs(d) > seen).length;
-
-  const badge = $('#badgeDlv');
-  if (badge) { badge.textContent = todayList.length ? String(todayList.length) : ''; badge.classList.toggle('hidden', !todayList.length); }
-  const nb = $('#badgeAdminNotif');
-  if (nb) { nb.textContent = unseen ? String(unseen) : ''; nb.classList.toggle('hidden', !unseen); }
-
-  const el = $('#adminDlvList');
-  if (el) {
-    const row = (d) => `
-      <div class="row" data-dlv="${d.id}">
-        <div class="row-main">
-          <div class="row-title">${esc(d.customer || 'عميل')} — ${esc(d.workerName || 'عامل')}</div>
-          <div class="row-sub">${fmtTime(dlvMs(d))}${Number(d.amount || 0) > 0 ? ` • ${money(d.amount)}` : ''}${d.note ? ` • ${esc(d.note)}` : ''}</div>
-          <div class="dlv-media" data-media="${d.id}"></div>
-        </div>
-        <div class="row-side">
-          ${d.photoChunks ? `<button class="btn btn-ghost btn-sm" data-act="dlv-photo" data-id="${d.id}">📷 صورة</button>` : ''}
-          ${d.audioChunks ? `<button class="btn btn-ghost btn-sm" data-act="dlv-audio" data-id="${d.id}">▶ صوت</button>` : ''}
-        </div>
-      </div>`;
-
-    const older = list.filter((d) => d.dayId !== todayId).slice(0, 25);
-    el.innerHTML = `
-      <div class="row" style="background:rgba(245,179,1,0.06)">
-        <div class="row-main"><div class="row-title">تسليمات النهاردة — ${dayLabel(todayId)}</div>
-          <div class="row-sub">${todayList.length ? `${todayList.length} تسليم` : 'مفيش تسليم النهاردة'}</div></div>
-        <div class="amount ok">${money(total)}</div>
-      </div>
-      ${todayList.length ? todayList.map(row).join('') : '<div class="empty">مفيش تسليمات النهاردة لسه.</div>'}
-      ${older.length ? `<div class="section-title" style="padding:12px 14px 0"><span>أيام قبل كده</span><span class="chip plain">${older.length}</span></div>${older.map(row).join('')}` : ''}`;
-  }
-
-  const nl = $('#adminNotifList');
-  if (nl) {
-    const items = list.slice(0, 40);
-    nl.innerHTML = items.length ? items.map((d) => `
-      <div class="notif ${dlvMs(d) > seen ? 'unread' : ''}">
-        <div class="dot"></div>
-        <div>
-          <div class="n-title">تسليم لـ ${esc(d.customer || 'عميل')}${Number(d.amount || 0) > 0 ? ` — ${money(d.amount)}` : ''}</div>
-          <div class="n-body">${esc(d.workerName || 'عامل')} سجل تسليم${d.note ? ` • ${esc(d.note)}` : ''}</div>
-          <div class="n-time">${dayLabel(d.dayId)} — ${fmtTime(dlvMs(d))}</div>
-        </div>
-      </div>`).join('') : '<div class="empty">مفيش إشعارات لسه.</div>';
-  }
-}
-
-async function showDlvPart(id, kind) {
-  const d = (ui.deliveries || []).find((x) => x.id === id);
-  if (!d) return;
-  const box = document.querySelector(`[data-media="${id}"]`);
-  try {
-    const blob = await store.getDeliveryPart(d, kind);
-    if (!blob) { toast('مفيش حاجة محفوظة', true); return; }
-    if (kind === 'photo') {
-      const url = URL.createObjectURL(blob);
-      if (box) box.innerHTML = `<img src="${url}" alt="صورة التسليم" style="max-width:100%;border-radius:12px;margin-top:8px" />`;
-    } else {
-      const url = URL.createObjectURL(blob);
-      const a = new Audio(url);
-      rec.audioEl = a;
-      a.onended = () => { try { URL.revokeObjectURL(url); } catch (e) { /* ignore */ } };
-      await a.play();
-    }
-  } catch (e) { toast('مش قادر أفتح الملف', true); }
-}
-
 function paintWorker() {
   paintRec();
   paintWorkerShortages();
-  paintDelivery();
   const mine = ui.tasks;
   const tToday = tasksForDay(mine);
   const doneToday = tToday.filter((t) => t.status === 'done').length;
@@ -828,11 +624,9 @@ function renderAdmin() {
     <div class="tabs">
       <button class="tab ${t === 'workers' ? 'active' : ''}" data-act="admin-tab" data-tab="workers">العمال</button>
       <button class="tab ${t === 'tasks' ? 'active' : ''}" data-act="admin-tab" data-tab="tasks">المهام</button>
-      <button class="tab ${t === 'deliveries' ? 'active' : ''}" data-act="admin-tab" data-tab="deliveries">تسليمات <span class="badge hidden" id="badgeDlv"></span></button>
       <button class="tab ${t === 'shortages' ? 'active' : ''}" data-act="admin-tab" data-tab="shortages">النواقص <span class="badge hidden" id="badgeShort"></span></button>
       <button class="tab ${t === 'deductions' ? 'active' : ''}" data-act="admin-tab" data-tab="deductions">الخصومات</button>
       <button class="tab ${t === 'advances' ? 'active' : ''}" data-act="admin-tab" data-tab="advances">السلف</button>
-      <button class="tab ${t === 'notifs' ? 'active' : ''}" data-act="admin-tab" data-tab="notifs">إشعارات <span class="badge hidden" id="badgeAdminNotif"></span></button>
     </div>
 
     <div class="stack">
@@ -891,19 +685,6 @@ function renderAdmin() {
         <div class="stack" id="adminTaskList" style="margin-top:12px"></div>
       </section>
 
-      <section class="${t === 'deliveries' ? '' : 'hidden'}" data-panel="deliveries">
-        <div class="card"><div id="adminDlvList"></div></div>
-      </section>
-
-      <section class="${t === 'notifs' ? '' : 'hidden'}" data-panel="notifs">
-        <div class="card">
-          <div class="section-title" style="padding:12px 14px 0"><span>الإشعارات</span>
-            <button class="btn btn-ghost btn-sm" data-act="admin-read-all">تحديد الكل كمقروء</button>
-          </div>
-          <div id="adminNotifList"></div>
-        </div>
-      </section>
-
       <section class="${t === 'shortages' ? '' : 'hidden'}" data-panel="shortages">
         <div class="card"><div id="adminShortList"></div></div>
       </section>
@@ -933,7 +714,6 @@ function renderAdmin() {
 
 function paintAdmin() {
   paintAdminShortages();
-  paintAdminDeliveries();
   const workers = ui.workers;
   const byUid = Object.fromEntries(workers.map((w) => [w.uid, w]));
   const wDed = weekDeductions(ui.deductions);
@@ -1113,37 +893,6 @@ document.addEventListener('click', async (ev) => {
   if (act === 'rec-again') { recReset(); paintRec(); return; }
   if (act === 'rec-send') { await recSend(); return; }
   if (act === 'short-play') { el.disabled = true; await playShortage(el.dataset.id); el.disabled = false; return; }
-
-  if (act === 'dlv-rec') {
-    rec.target = 'delivery';
-    await recStart();
-    paintDelivery();
-    return;
-  }
-
-  if (act === 'dlv-rec-clear') {
-    recReset();
-    rec.target = 'delivery';
-    paintDelivery();
-    return;
-  }
-
-  if (act === 'dlv-photo') { el.disabled = true; await showDlvPart(el.dataset.id, 'photo'); el.disabled = false; return; }
-  if (act === 'dlv-audio') { el.disabled = true; await showDlvPart(el.dataset.id, 'audio'); el.disabled = false; return; }
-
-  if (act === 'dlv-del') {
-    if (!confirm('تمسح التسليم ده؟')) return;
-    try { await store.removeDelivery(el.dataset.id); toast('اتمسح ✔'); }
-    catch (e) { toast(authError(e), true); }
-    return;
-  }
-
-  if (act === 'admin-read-all') {
-    dlvSeenSet(Date.now());
-    paintAdminDeliveries();
-    toast('اتعلّم كله مقروء');
-    return;
-  }
 
   if (act === 'short-del') {
     if (!confirm('تمسح التسجيل ده خالص؟ مش هيرجع تاني.')) return;
@@ -1327,40 +1076,6 @@ document.addEventListener('submit', async (ev) => {
     return;
   }
 
-  if (form.id === 'deliveryForm') {
-    const err = $('#deliveryErr');
-    const btn = form.querySelector('button[type="submit"]');
-    err.textContent = '';
-    const customer = String(form.customer.value || '').trim();
-    if (!customer) { err.textContent = 'اكتب اسم العميل'; return; }
-    const amount = Number(String(form.amount.value || '0').replace(/[^\d.]/g, '') || 0);
-    if (!isFinite(amount) || amount < 0) { err.textContent = 'المبلغ غلط'; return; }
-    btn.disabled = true;
-    try {
-      let photoBlob = null;
-      const f = form.photo.files && form.photo.files[0];
-      if (f) { try { photoBlob = await compressImage(f); } catch (e) { photoBlob = null; } }
-      const useVoice = rec.target === 'delivery' && rec.blob && rec.blob.size;
-      await store.createDelivery({
-        customer,
-        amount,
-        note: form.note.value,
-        photoBlob,
-        audioBlob: useVoice ? rec.blob : null,
-        audioMime: useVoice ? rec.mime : '',
-        audioMs: useVoice ? rec.secs * 1000 : 0
-      });
-      form.reset();
-      recReset();
-      rec.target = 'delivery';
-      toast('اتسجل ✔ نور هيشوف التسليم');
-      paintDelivery();
-    } catch (e) {
-      err.textContent = authError(e);
-    } finally { btn.disabled = false; }
-    return;
-  }
-
   if (form.id === 'taskForm') {
     const err = $('#taskErr');
     const btn = form.querySelector('button[type="submit"]');
@@ -1401,14 +1116,12 @@ function attachSubs() {
     unsubs.push(store.watchAdvances(profile.uid, (l) => { ui.advances = l; paint(); }));
     unsubs.push(store.watchNotifications(profile.uid, (l) => { ui.notifications = l; paint(); }));
     unsubs.push(store.watchShortages(profile.uid, (l) => { ui.shortages = l; paint(); }));
-    unsubs.push(store.watchDeliveries(profile.uid, (l) => { ui.deliveries = l; paint(); }));
   } else if (profile.role === 'admin') {
     unsubs.push(store.watchWorkers((l) => { ui.workers = l; paint(); }));
     unsubs.push(store.watchTasks(null, (l) => { ui.tasks = l; paint(); }));
     unsubs.push(store.watchDeductions(null, (l) => { ui.deductions = l; paint(); }));
     unsubs.push(store.watchAdvances(null, (l) => { ui.advances = l; paint(); }));
     unsubs.push(store.watchShortages(null, (l) => { ui.shortages = l; paint(); }));
-    unsubs.push(store.watchDeliveries(null, (l) => { ui.deliveries = l; paint(); }));
   }
 }
 
