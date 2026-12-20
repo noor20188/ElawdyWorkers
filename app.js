@@ -1,9 +1,9 @@
 // واجهة تطبيق العمال — العوضي للاستيراد والتجارة
-import { store, DEMO, authError } from './store.js?v=17';
+import { store, DEMO, authError } from './store.js?v=18';
 import {
   dayId, weekStartId, dayLabel, dayShort, fmtTime, fmtDateTime, money,
   cairoNow, cairoToMs, ymd, p2, fromDayId
-} from './util.js?v=17';
+} from './util.js?v=18';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -114,7 +114,7 @@ function render() {
     <div class="card login-wrap">
       <div class="login-head">
         <h2>الحساب ده مش متسجل</h2>
-        <p>سجلت دخول بجوجل، بس الحساب ده مش مربوط بصاحب المصنع.<br>ابعت الكود ده لنور عشان يفعّله:</p>
+        <p>سجلت دخول، بس الحساب ده لسه مش مفعّل عند صاحب المصنع.<br>ابعت الكود ده لنور وهو يفعّله من «تفعيل عامل بكود الحساب».</p>
       </div>
       <div class="form">
         <div class="field">
@@ -451,6 +451,23 @@ function renderAdmin() {
             <button class="btn btn-gold" type="submit">إضافة العامل</button>
           </form>
         </details>
+        <details class="add-box">
+          <summary>🔑 تفعيل عامل بكود الحساب</summary>
+          <form class="form" id="activateForm">
+            <p class="hint" style="font-size:12.5px;color:var(--muted);line-height:1.8;margin:0 0 6px">
+              لو العامل عمل حساب بنفسه وطلعله «الحساب ده مش متسجل»، خد منه الكود اللي ظاهر عنده وحطه هنا.
+            </p>
+            <div class="field"><label>كود الحساب</label><input name="uid" placeholder="مثال: FHG73g2NOINE04pBeN5D35QGEp62" autocapitalize="none" required /></div>
+            <div class="field"><label>اسم العامل</label><input name="name" placeholder="وليد" required /></div>
+            <div class="grid2">
+              <div class="field"><label>اسم المستخدم (اختياري)</label><input name="username" placeholder="walid" autocapitalize="none" /></div>
+              <div class="field"><label>القبض الأسبوعي</label><input name="weeklyBasePay" inputmode="numeric" placeholder="1500" /></div>
+            </div>
+            <div class="field"><label>الموبايل (واتساب)</label><input name="phone" inputmode="tel" placeholder="01012345678" /></div>
+            <p class="err" id="activateErr"></p>
+            <button class="btn btn-gold" type="submit">فعّل العامل</button>
+          </form>
+        </details>
         <div class="card" style="margin-top:12px"><div id="workerList"></div></div>
       </section>
 
@@ -780,6 +797,29 @@ document.addEventListener('submit', async (ev) => {
       form.reset();
       form.closest('details').open = false;
       toast('تمت إضافة العامل ✔');
+    } catch (e) {
+      err.textContent = authError(e);
+    } finally { btn.disabled = false; }
+    return;
+  }
+
+  if (form.id === 'activateForm') {
+    const err = $('#activateErr');
+    const btn = form.querySelector('button[type="submit"]');
+    err.textContent = '';
+    if (!form.uid.value.trim()) { err.textContent = 'حط كود الحساب الأول'; return; }
+    btn.disabled = true;
+    try {
+      await store.activateWorker({
+        uid: form.uid.value,
+        name: form.name.value,
+        username: form.username.value,
+        phone: form.phone.value,
+        weeklyBasePay: form.weeklyBasePay.value
+      });
+      form.reset();
+      form.closest('details').open = false;
+      toast('اتفعّل ✔ العامل يقدر يدخل دلوقتي');
     } catch (e) {
       err.textContent = authError(e);
     } finally { btn.disabled = false; }

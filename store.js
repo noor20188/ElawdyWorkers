@@ -1,6 +1,6 @@
 // طبقة البيانات: وضع تجريبي (على الجهاز) + وضع حقيقي (Firebase)
-import { firebaseConfig, IS_CONFIGURED, WORKER_EMAIL_DOMAIN } from './firebase-config.js?v=17';
-import { dayId, weekStartId, cairoNow, p2, ymd } from './util.js?v=17';
+import { firebaseConfig, IS_CONFIGURED, WORKER_EMAIL_DOMAIN } from './firebase-config.js?v=18';
+import { dayId, weekStartId, cairoNow, p2, ymd } from './util.js?v=18';
 
 const params = new URLSearchParams(location.search);
 export const DEMO = params.has('demo') || !IS_CONFIGURED;
@@ -12,7 +12,7 @@ const AUTH_ERRORS = {
   'auth/wrong-password': 'كلمة السر غلط',
   'auth/invalid-credential': 'اسم المستخدم أو كلمة السر غلط',
   'auth/too-many-requests': 'محاولات كتير، استنى شوية وجرب تاني',
-  'auth/email-already-in-use': 'اسم المستخدم ده متاخد، اختار غيره',
+  'auth/email-already-in-use': 'اسم المستخدم ده متعمل قبل كده — لو ده حسابه، فعّله بالكود من «تفعيل عامل بكود الحساب»',
   'auth/weak-password': 'كلمة السر لازم 6 حروف أو أرقام على الأقل',
   'auth/network-request-failed': 'النت واقع، جرب تاني',
   'auth/popup-closed-by-user': 'اتقفلت نافذة جوجل قبل ما تخلص',
@@ -325,7 +325,8 @@ const live = {
       const d = wSnap.data();
       return {
         uid: user.uid, role: 'worker', name: d.name || 'عامل', username: d.username || '',
-        phone: d.phone || '', weeklyBasePay: Number(d.weeklyBasePay || 0)
+        phone: d.phone || '', weeklyBasePay: Number(d.weeklyBasePay || 0),
+        ownerUid: d.ownerUid || ''
       };
     }
     return { uid: user.uid, role: 'unknown', email: user.email || '' };
@@ -390,9 +391,29 @@ const live = {
       phone: String(phone || '').replace(/\D/g, ''),
       weeklyBasePay: Number(weeklyBasePay || 0),
       active: true,
+      role: 'worker',
+      ownerUid: (this._profile && this._profile.uid) || '',
       createdAt: fsMod.serverTimestamp()
     });
     return uid;
+  },
+
+  // تفعيل عامل عنده حساب بالفعل: صاحب المصنع بيدخل كود الحساب (uid) اللي ظاهر للعامل
+  async activateWorker({ uid, name, username, phone, weeklyBasePay }) {
+    const { fsMod } = this._fb;
+    const id = String(uid || '').trim();
+    if (!id) throw new Error('حط كود الحساب الأول');
+    await fsMod.setDoc(this._d('workers', id), {
+      name: String(name || '').trim() || 'عامل',
+      username: String(username || '').trim().toLowerCase(),
+      phone: String(phone || '').replace(/\D/g, ''),
+      weeklyBasePay: Number(weeklyBasePay || 0),
+      active: true,
+      role: 'worker',
+      ownerUid: (this._profile && this._profile.uid) || '',
+      activatedAt: fsMod.serverTimestamp()
+    }, { merge: true });
+    return id;
   },
 
   async updateWorker(wid, patch) {
