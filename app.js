@@ -2,7 +2,7 @@
 import { store, DEMO, authError } from './store.js';
 import {
   dayId, weekStartId, dayLabel, dayShort, fmtTime, fmtDateTime, money,
-  cairoNow, cairoToMs, ymd, p2
+  cairoNow, cairoToMs, ymd, p2, fromDayId
 } from './util.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -13,7 +13,7 @@ let unsubs = [];
 const ui = {
   tab: 'tasks',        // worker: tasks | deductions | notifications
   adminTab: 'workers', // admin: workers | tasks | deductions
-  workers: [], tasks: [], deductions: [], notifications: [],
+  workers: [], tasks: [], deductions: [], advances: [], notifications: [],
   busy: false
 };
 
@@ -50,6 +50,23 @@ function sum(list, key = 'amount') {
 }
 
 const STATUS_LABEL = { open: 'جارية', done: 'خلصت', missed: 'فاتت' };
+
+function weekAdvances(list) {
+  const w = week();
+  return list.filter((a) => a.weekStart === w);
+}
+
+function dedCountLabel(n) {
+  if (n === 1) return 'خصم واحد';
+  if (n === 2) return 'خصمين';
+  return `${n} خصومات`;
+}
+
+function advCountLabel(n) {
+  if (n === 1) return 'سلفة واحدة';
+  if (n === 2) return 'سلفتين';
+  return `${n} سلف`;
+}
 
 function taskCountLabel(n) {
   if (n === 1) return 'مهمة واحدة';
@@ -170,7 +187,7 @@ function renderWorker() {
 
     <div class="tabs">
       <button class="tab ${ui.tab === 'tasks' ? 'active' : ''}" data-act="tab" data-tab="tasks">مهامي <span class="badge hidden" id="badgeTasks"></span></button>
-      <button class="tab ${ui.tab === 'deductions' ? 'active' : ''}" data-act="tab" data-tab="deductions">خصوماتي</button>
+      <button class="tab ${ui.tab === 'deductions' ? 'active' : ''}" data-act="tab" data-tab="deductions">حسابي</button>
       <button class="tab ${ui.tab === 'notifications' ? 'active' : ''}" data-act="tab" data-tab="notifications">الإشعارات <span class="badge hidden" id="badgeNotif"></span></button>
     </div>
 
@@ -180,9 +197,19 @@ function renderWorker() {
         <div id="taskList"></div>
       </section>
 
-      <section class="card ${ui.tab === 'deductions' ? '' : 'hidden'}" data-panel="deductions">
-        <div class="section-title" style="padding:12px 14px 0"><span>خصومات الأسبوع</span><span class="chip plain" id="dedChip">—</span></div>
-        <div id="dedList"></div>
+      <section class="${ui.tab === 'deductions' ? '' : 'hidden'}" data-panel="deductions" style="display:flex;flex-direction:column;gap:12px">
+        <div class="card">
+          <div class="section-title" style="padding:12px 14px 0"><span>حسابي — أسبوع ${dayShort(week())}</span><span class="chip plain" id="accChip">—</span></div>
+          <div id="accountBox"></div>
+        </div>
+        <div class="card">
+          <div class="section-title" style="padding:12px 14px 0"><span>خصومات المهام</span><span class="chip plain" id="dedChip">—</span></div>
+          <div id="dedList"></div>
+        </div>
+        <div class="card">
+          <div class="section-title" style="padding:12px 14px 0"><span>السلف</span><span class="chip plain" id="advChip">—</span></div>
+          <div id="advList"></div>
+        </div>
       </section>
 
       <section class="card ${ui.tab === 'notifications' ? '' : 'hidden'}" data-panel="notifications">
@@ -199,23 +226,62 @@ function paintWorker() {
   const tToday = tasksForDay(mine);
   const doneToday = tToday.filter((t) => t.status === 'done').length;
   const wDed = weekDeductions(ui.deductions);
+  const wAdv = weekAdvances(ui.advances);
   const wTotal = sum(wDed);
   const base = Number(profile.weeklyBasePay || 0);
   const unread = ui.notifications.filter((n) => !n.read).length;
 
+  const advTotal = sum(wAdv);
+  const left = Math.max(0, base - wTotal - advTotal);
+
   const stats = $('#statsRow');
   if (stats) {
+    stats.classList.add('three');
     stats.innerHTML = `
       <div class="stat">
         <div class="k">خصومات الأسبوع</div>
         <div class="v ${wTotal > 0 ? 'bad' : 'ok'}">${money(wTotal)}</div>
-        <div class="h">${wDed.length} خصم — من ${dayShort(week())}</div>
+        <div class="h">${dedCountLabel(wDed.length)}</div>
       </div>
       <div class="stat">
-        <div class="k">${base > 0 ? 'المتوقع قبضه الخميس' : 'مهام النهاردة'}</div>
-        <div class="v ${base > 0 ? (base - wTotal > 0 ? 'ok' : 'bad') : ''}">${base > 0 ? money(Math.max(0, base - wTotal)) : `${doneToday} من ${tToday.length}`}</div>
-        <div class="h">${base > 0 ? `القبض الأساسي ${money(base)}` : 'آخر ميعاد 9 بالليل'}</div>
+        <div class="k">السلف</div>
+        <div class="v ${advTotal > 0 ? 'bad' : 'ok'}">${money(advTotal)}</div>
+        <div class="h">${advCountLabel(wAdv.length)}</div>
+      </div>
+      <div class="stat">
+        <div class="k">${base > 0 ? 'المتبقي للخميس' : 'مهام النهاردة'}</div>
+        <div class="v ${base > 0 ? (left > 0 ? 'ok' : 'bad') : ''}">${base > 0 ? money(left) : `${doneToday} من ${tToday.length}`}</div>
+        <div class="h">${base > 0 ? `من ${money(base)}` : 'آخر ميعاد 9 بالليل'}</div>
       </div>`;
+  }
+
+  const accBox = $('#accountBox');
+  if (accBox) {
+    accBox.innerHTML = base > 0
+      ? `
+        <div class="row"><div class="row-main"><div class="row-title">القبض الأساسي</div><div class="row-sub">قبض يوم الخميس</div></div><div class="amount ok">${money(base)}</div></div>
+        <div class="row"><div class="row-main"><div class="row-title">خصومات المهام</div><div class="row-sub">${dedCountLabel(wDed.length)}</div></div><div class="amount">− ${money(wTotal)}</div></div>
+        <div class="row"><div class="row-main"><div class="row-title">السلف</div><div class="row-sub">${advCountLabel(wAdv.length)}</div></div><div class="amount">− ${money(advTotal)}</div></div>
+        <div class="row" style="background:rgba(245,179,1,0.06)"><div class="row-main"><div class="row-title">المتبقي للخميس</div><div class="row-sub">${money(base)} − ${money(wTotal + advTotal)}</div></div><div class="amount ok">${money(left)}</div></div>`
+      : '<div class="empty">القبض الأساسي مش متسجل لسه.<br>صاحب المصنع يقدر يضيفه من لوحة المصنع.</div>';
+  }
+  const accChip = $('#accChip');
+  if (accChip) accChip.textContent = base > 0 ? money(left) : '—';
+
+  const advChip = $('#advChip');
+  if (advChip) advChip.textContent = money(advTotal);
+
+  const advList = $('#advList');
+  if (advList) {
+    advList.innerHTML = wAdv.length ? wAdv.map((a) => `
+      <div class="row">
+        <div class="row-main">
+          <div class="row-title">${esc(a.note || 'سلفة')}</div>
+          <div class="row-sub">${dayLabel(a.dayId)}</div>
+        </div>
+        <div class="amount">− ${money(a.amount)}</div>
+      </div>`).join('')
+      : '<div class="empty">مفيش سلف الأسبوع ده</div>';
   }
 
   const chip = $('#tasksChip');
@@ -309,6 +375,7 @@ function renderAdmin() {
       <button class="tab ${t === 'workers' ? 'active' : ''}" data-act="admin-tab" data-tab="workers">العمال</button>
       <button class="tab ${t === 'tasks' ? 'active' : ''}" data-act="admin-tab" data-tab="tasks">المهام</button>
       <button class="tab ${t === 'deductions' ? 'active' : ''}" data-act="admin-tab" data-tab="deductions">الخصومات</button>
+      <button class="tab ${t === 'advances' ? 'active' : ''}" data-act="admin-tab" data-tab="advances">السلف</button>
     </div>
 
     <div class="stack">
@@ -353,6 +420,23 @@ function renderAdmin() {
       <section class="${t === 'deductions' ? '' : 'hidden'}" data-panel="deductions">
         <div class="card"><div id="adminDedList"></div></div>
       </section>
+
+      <section class="${t === 'advances' ? '' : 'hidden'}" data-panel="advances">
+        <details class="add-box">
+          <summary>＋ إضافة سلفة لعامل</summary>
+          <form class="form" id="advanceForm">
+            <div class="field"><label>العامل</label><select name="workerUid" id="advWorker" required></select></div>
+            <div class="grid2">
+              <div class="field"><label>المبلغ (ج.م)</label><input name="amount" inputmode="numeric" placeholder="200" required /></div>
+              <div class="field"><label>التاريخ</label><input name="day" type="date" value="${today()}" required /></div>
+            </div>
+            <div class="field"><label>ملاحظة (اختياري)</label><input name="note" placeholder="سلفة نص الأسبوع" /></div>
+            <p class="err" id="advanceErr"></p>
+            <button class="btn btn-gold" type="submit">إضافة السلفة</button>
+          </form>
+        </details>
+        <div class="card" style="margin-top:12px"><div id="adminAdvList"></div></div>
+      </section>
     </div>`;
 }
 
@@ -360,6 +444,7 @@ function paintAdmin() {
   const workers = ui.workers;
   const byUid = Object.fromEntries(workers.map((w) => [w.uid, w]));
   const wDed = weekDeductions(ui.deductions);
+  const wAdv = weekAdvances(ui.advances);
 
   // قائمة العمال
   const wl = $('#workerList');
@@ -370,6 +455,8 @@ function paintAdmin() {
       const done = mine.filter((t) => t.status === 'done').length;
       const missed = mine.filter((t) => t.status === 'missed').length;
       const ded = sum(wDed.filter((d) => d.workerUid === w.uid));
+      const adv = sum(wAdv.filter((a) => a.workerUid === w.uid));
+      const base = Number(w.weeklyBasePay || 0);
       return `
         <div class="row">
           <div class="row-main">
@@ -378,7 +465,7 @@ function paintAdmin() {
               ${w.phone ? `واتساب ${phoneLabel(w.phone)} • ` : ''}${Number(w.weeklyBasePay || 0) > 0 ? `القبض ${money(w.weeklyBasePay)} • ` : ''}
               النهاردة: ${open} جارية، ${done} خلصت${missed ? `، ${missed} فاتت` : ''}
             </div>
-            <div class="row-sub" style="color:${ded > 0 ? '#fca5a5' : 'var(--muted)'}">خصومات الأسبوع: ${money(ded)}</div>
+            <div class="row-sub" style="color:${ded > 0 ? '#fca5a5' : 'var(--muted)'}">خصومات الأسبوع: ${money(ded)} • سلف: ${money(adv)}${base > 0 ? ` • المتبقي: ${money(Math.max(0, base - ded - adv))}` : ''}</div>
           </div>
           <button class="btn btn-danger btn-sm" data-act="del-worker" data-id="${w.uid}" data-name="${esc(w.name)}">حذف</button>
         </div>`;
@@ -424,6 +511,43 @@ function paintAdmin() {
           </div>`;
       }).join('') || '<div class="card"><div class="empty">مفيش مهام مضافة لسه.</div></div>';
     }
+  }
+
+  // اختيار العامل في فورم السلفة
+  const advSel = $('#advWorker');
+  if (advSel) {
+    const cur = advSel.value;
+    advSel.innerHTML = workers.map((w) => `<option value="${w.uid}">${esc(w.name)}</option>`).join('')
+      || '<option value="">أضف عامل الأول</option>';
+    if (cur) advSel.value = cur;
+  }
+
+  // السلف
+  const aal = $('#adminAdvList');
+  if (aal) {
+    const total = sum(wAdv);
+    const groups = workers.map((w) => ({ w, list: wAdv.filter((a) => a.workerUid === w.uid) }))
+      .filter((g) => g.list.length);
+    aal.innerHTML = `
+      <div class="row" style="background:rgba(245,179,1,0.06)">
+        <div class="row-main"><div class="row-title">إجمالي السلف الأسبوع ده</div>
+          <div class="row-sub">من ${dayShort(week())} لحد الخميس</div></div>
+        <div class="amount">− ${money(total)}</div>
+      </div>
+      ${groups.length ? groups.map((g) => `
+        <div class="section-title" style="padding:12px 14px 0"><span>${esc(g.w.name)}</span><span class="chip plain">− ${money(sum(g.list))}</span></div>
+        ${g.list.map((a) => `
+          <div class="row">
+            <div class="row-main">
+              <div class="row-title">${esc(a.note || 'سلفة')}</div>
+              <div class="row-sub">${dayLabel(a.dayId)}</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px">
+              <div class="amount">− ${money(a.amount)}</div>
+              <button class="btn btn-danger btn-sm" data-act="del-advance" data-id="${a.id}">حذف</button>
+            </div>
+          </div>`).join('')}
+      `).join('') : '<div class="empty">مفيش سلف الأسبوع ده.</div>'}`;
   }
 
   // الخصومات
@@ -518,6 +642,12 @@ document.addEventListener('click', async (ev) => {
     return;
   }
 
+  if (act === 'del-advance') {
+    if (!confirm('تحذف السلفة دي؟')) return;
+    try { await store.removeAdvance(el.dataset.id); toast('اتحذفت'); } catch (e) { toast(authError(e), true); }
+    return;
+  }
+
   if (act === 'del-task') {
     if (!confirm('تحذف المهمة دي؟')) return;
     try { await store.removeTask(el.dataset.id); toast('اتحذفت'); } catch (e) { toast(authError(e), true); }
@@ -583,6 +713,31 @@ document.addEventListener('submit', async (ev) => {
     return;
   }
 
+  if (form.id === 'advanceForm') {
+    const err = $('#advanceErr');
+    const btn = form.querySelector('button[type="submit"]');
+    err.textContent = '';
+    if (!form.workerUid.value) { err.textContent = 'أضف عامل الأول'; return; }
+    if (!(Number(form.amount.value) > 0)) { err.textContent = 'اكتب مبلغ أكبر من صفر'; return; }
+    btn.disabled = true;
+    try {
+      await store.createAdvance({
+        workerUid: form.workerUid.value,
+        amount: form.amount.value,
+        dayId: form.day.value,
+        weekStart: weekStartId(fromDayId(form.day.value)),
+        note: form.note.value
+      });
+      form.amount.value = '';
+      form.note.value = '';
+      form.closest('details').open = false;
+      toast('تمت إضافة السلفة ✔');
+    } catch (e) {
+      err.textContent = authError(e);
+    } finally { btn.disabled = false; }
+    return;
+  }
+
   if (form.id === 'taskForm') {
     const err = $('#taskErr');
     const btn = form.querySelector('button[type="submit"]');
@@ -615,11 +770,13 @@ function attachSubs() {
   if (profile.role === 'worker') {
     unsubs.push(store.watchTasks(profile.uid, (l) => { ui.tasks = l; paint(); }));
     unsubs.push(store.watchDeductions(profile.uid, (l) => { ui.deductions = l; paint(); }));
+    unsubs.push(store.watchAdvances(profile.uid, (l) => { ui.advances = l; paint(); }));
     unsubs.push(store.watchNotifications(profile.uid, (l) => { ui.notifications = l; paint(); }));
   } else if (profile.role === 'admin') {
     unsubs.push(store.watchWorkers((l) => { ui.workers = l; paint(); }));
     unsubs.push(store.watchTasks(null, (l) => { ui.tasks = l; paint(); }));
     unsubs.push(store.watchDeductions(null, (l) => { ui.deductions = l; paint(); }));
+    unsubs.push(store.watchAdvances(null, (l) => { ui.advances = l; paint(); }));
   }
 }
 

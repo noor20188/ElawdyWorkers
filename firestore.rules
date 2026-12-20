@@ -51,6 +51,13 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // السلف — صاحب المصنع بيكتبها ويمسحها، والعامل بيقرا بتاعته بس
+    match /advances/{id} {
+      allow read: if isAdmin()
+        || (request.auth != null && resource.data.workerUid == request.auth.uid);
+      allow create, update, delete: if isAdmin();
+    }
+
     // الإشعارات
     match /notifications/{id} {
       allow read: if isAdmin()

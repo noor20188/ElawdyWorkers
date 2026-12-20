@@ -44,7 +44,7 @@ function at21(daysFromToday = 0) {
 function seed() {
   const t = nowMs();
   const workers = [
-    { uid: 'w-walid', name: 'وليد', username: 'walid', phone: '201000000001', weeklyBasePay: 1500, active: true, createdAt: t },
+    { uid: 'w-walid', name: 'وليد', username: 'walid', phone: '201003545676', weeklyBasePay: 1700, active: true, createdAt: t },
     { uid: 'w-moustafa', name: 'مصطفى', username: 'moustafa', phone: '201000000002', weeklyBasePay: 1400, active: true, createdAt: t },
     { uid: 'w-islam', name: 'إسلام', username: 'islam', phone: '201000000003', weeklyBasePay: 1300, active: true, createdAt: t }
   ];
@@ -80,13 +80,23 @@ function seed() {
       read: false, createdAt: t - 3600e3
     }
   ];
-  return { workers, tasks, deductions, notifications, settings: { dueTime: '21:00', defaultDeduction: 50 } };
+  const advances = [
+    {
+      id: 'a1', workerUid: 'w-walid', amount: 200, dayId: dayId(new Date(t - 2 * 86400e3)),
+      weekStart: weekStartId(new Date(t - 2 * 86400e3)), note: 'سلفة نص الأسبوع', createdAt: t - 2 * 86400e3
+    }
+  ];
+  return { workers, tasks, deductions, notifications, advances, settings: { dueTime: '21:00', defaultDeduction: 50 } };
 }
 
 function loadDemo() {
   try {
     const raw = localStorage.getItem(DKEY);
-    if (raw) return JSON.parse(raw);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (!parsed.advances) parsed.advances = [];
+      return parsed;
+    }
   } catch (e) { /* ignore */ }
   const s = seed();
   saveDemo(s);
@@ -176,6 +186,7 @@ const demo = {
     s.workers = s.workers.filter((w) => w.uid !== wid);
     s.tasks = s.tasks.filter((t) => t.workerUid !== wid);
     s.deductions = s.deductions.filter((d) => d.workerUid !== wid);
+    s.advances = (s.advances || []).filter((a) => a.workerUid !== wid);
     s.notifications = s.notifications.filter((n) => n.workerUid !== wid);
     saveDemo(s); emit();
   },
@@ -224,6 +235,30 @@ const demo = {
     };
     run();
     return subscribe(run);
+  },
+  watchAdvances(workerUid, cb) {
+    const run = () => {
+      const list = (state().advances || [])
+        .filter((a) => !workerUid || a.workerUid === workerUid)
+        .slice().sort((a, b) => b.createdAt - a.createdAt);
+      cb(list);
+    };
+    run();
+    return subscribe(run);
+  },
+  async createAdvance({ workerUid, amount, dayId: dId, weekStart, note }) {
+    const s = state();
+    if (!s.advances) s.advances = [];
+    s.advances.push({
+      id: uid('a'), workerUid, amount: Number(amount || 0), dayId: dId, weekStart,
+      note: String(note || ''), createdAt: nowMs()
+    });
+    saveDemo(s); emit();
+  },
+  async removeAdvance(id) {
+    const s = state();
+    s.advances = (s.advances || []).filter((a) => a.id !== id);
+    saveDemo(s); emit();
   },
   watchNotifications(workerUid, cb) {
     const run = () => {
@@ -425,6 +460,37 @@ const live = {
       }).sort((a, b) => b.createdAt - a.createdAt);
       cb(list);
     }, (e) => console.error('deductions', e));
+  },
+
+  watchAdvances(workerUid, cb) {
+    const { fsMod } = this._fb;
+    const base = workerUid
+      ? fsMod.query(this._c('advances'), fsMod.where('workerUid', '==', workerUid))
+      : this._c('advances');
+    return fsMod.onSnapshot(base, (snap) => {
+      const list = snap.docs.map((d) => {
+        const v = d.data();
+        return {
+          id: d.id, workerUid: v.workerUid, amount: Number(v.amount || 0),
+          dayId: v.dayId, weekStart: v.weekStart, note: v.note || '',
+          createdAt: v.createdAt && v.createdAt.toMillis ? v.createdAt.toMillis() : 0
+        };
+      }).sort((a, b) => b.createdAt - a.createdAt);
+      cb(list);
+    }, (e) => console.error('advances', e));
+  },
+
+  async createAdvance({ workerUid, amount, dayId: dId, weekStart, note }) {
+    const { fsMod } = this._fb;
+    await fsMod.addDoc(this._c('advances'), {
+      workerUid, amount: Number(amount || 0), dayId: dId, weekStart,
+      note: String(note || ''), createdAt: fsMod.serverTimestamp()
+    });
+  },
+
+  async removeAdvance(id) {
+    const { fsMod } = this._fb;
+    await fsMod.deleteDoc(this._d('advances', id));
   },
 
   watchNotifications(workerUid, cb) {

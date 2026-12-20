@@ -181,7 +181,12 @@ body {
 
 /* ---------------- Stats ---------------- */
 .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
-.stats.three { grid-template-columns: repeat(3, 1fr); }
+.stats.three { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.stats.three .stat { padding: 10px 9px; }
+.stats.three .stat .k { font-size: 10.5px; line-height: 1.4; }
+.stats.three .stat .v { font-size: 17px; }
+.stats.three .stat .v.small { font-size: 14px; }
+.stats.three .stat .h { font-size: 10px; }
 
 .stat {
   padding: 12px;
