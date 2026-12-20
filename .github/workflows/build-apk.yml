@@ -52,7 +52,7 @@ EOF
           BUBBLEWRAP_KEY_PASSWORD: elawdy2026
         run: |
           set +e
-          bubblewrap build --skipPwaValidation > twa-build.log 2>&1
+          yes n | bubblewrap build --skipPwaValidation > twa-build.log 2>&1
           code=$?
           tail -40 twa-build.log
           if [ $code -ne 0 ]; then
