@@ -1,6 +1,6 @@
 // طبقة البيانات: وضع تجريبي (على الجهاز) + وضع حقيقي (Firebase)
-import { firebaseConfig, IS_CONFIGURED, WORKER_EMAIL_DOMAIN } from './firebase-config.js?v=23';
-import { dayId, weekStartId, cairoNow, p2, ymd } from './util.js?v=23';
+import { firebaseConfig, IS_CONFIGURED, WORKER_EMAIL_DOMAIN } from './firebase-config.js?v=24';
+import { dayId, weekStartId, cairoNow, p2, ymd } from './util.js?v=24';
 
 const params = new URLSearchParams(location.search);
 export const DEMO = params.has('demo') || !IS_CONFIGURED;
@@ -35,6 +35,7 @@ const listeners = new Set();
 
 // تسجيلات النواقص في الوضع التجريبي بتتحفظ في الذاكرة بس (مش في localStorage)
 const demoAudio = new Map();
+const demoPhoto = new Map();
 
 async function blobToB64(blob) {
   const buf = new Uint8Array(await blob.arrayBuffer());
@@ -216,6 +217,75 @@ const demo = {
     s.notifications = s.notifications.filter((n) => n.workerUid !== wid);
     saveDemo(s); emit();
   },
+  // ---------- التسليمات ----------
+  async createDelivery({ customer, amount, note, photoBlob, audioBlob, audioMime, audioMs }) {
+    const { fsMod } = this._fb;
+    const p = this._profile || {};
+    const ref = fsMod.doc(this._c('deliveries'));
+    const CH = 300000;
+    const split = (str) => { const out = []; for (let i = 0; i < str.length; i += CH) out.push(str.slice(i, i + CH)); return out; };
+    const pParts = photoBlob && photoBlob.size ? split(await blobToB64(photoBlob)) : [];
+    const aParts = audioBlob && audioBlob.size ? split(await blobToB64(audioBlob)) : [];
+
+    await fsMod.setDoc(ref, {
+      workerUid: p.uid,
+      workerName: p.name || '',
+      customer: String(customer || '').trim(),
+      amount: Number(amount || 0),
+      note: String(note || '').trim(),
+      dayId: dayId(),
+      createdAt: fsMod.serverTimestamp(),
+      photoMime: 'image/jpeg',
+      photoChunks: pParts.length,
+      photoSize: photoBlob && photoBlob.size ? photoBlob.size : 0,
+      audioMime: audioMime || '',
+      audioMs: Number(audioMs || 0),
+      audioChunks: aParts.length
+    });
+
+    for (let i = 0; i < pParts.length; i++) {
+      await fsMod.setDoc(fsMod.doc(this._c(`deliveries/${ref.id}/photo`)), { b64: pParts[i], i });
+    }
+    for (let i = 0; i < aParts.length; i++) {
+      await fsMod.setDoc(fsMod.doc(this._c(`deliveries/${ref.id}/audio`)), { b64: aParts[i], i });
+    }
+    return ref.id;
+  },
+
+  async getDeliveryPart(dl, kind) {
+    const { fsMod } = this._fb;
+    if (!dl) return null;
+    const count = kind === 'photo' ? dl.photoChunks : dl.audioChunks;
+    if (!count) return null;
+    const snap = await fsMod.getDocs(this._c(`deliveries/${dl.id}/${kind}`));
+    const parts = snap.docs.map((d) => d.data()).sort((a, b) => (a.i || 0) - (b.i || 0)).map((d) => d.b64);
+    return b64ToBlob(parts.join(''), kind === 'photo' ? (dl.photoMime || 'image/jpeg') : (dl.audioMime || 'audio/webm'));
+  },
+
+  async removeDelivery(id) {
+    const { fsMod } = this._fb;
+    for (const kind of ['photo', 'audio']) {
+      try {
+        const snap = await fsMod.getDocs(this._c(`deliveries/${id}/${kind}`));
+        for (const d of snap.docs) await fsMod.deleteDoc(d.ref);
+      } catch (e) { /* ignore */ }
+    }
+    await fsMod.deleteDoc(this._d('deliveries', id));
+  },
+
+  watchDeliveries(workerUid, cb) {
+    const { fsMod } = this._fb;
+    const base = workerUid
+      ? fsMod.query(this._c('deliveries'), fsMod.where('workerUid', '==', workerUid))
+      : this._c('deliveries');
+    return fsMod.onSnapshot(base, (snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (b.createdAt && b.createdAt.toMillis ? b.createdAt.toMillis() : 0)
+          - (a.createdAt && a.createdAt.toMillis ? a.createdAt.toMillis() : 0));
+      cb(list);
+    }, (e) => console.error('deliveries', e));
+  },
+
   watchWorkers(cb) {
     const run = () => cb(state().workers.slice().sort((a, b) => a.name.localeCompare(b.name, 'ar')));
     run();
@@ -336,6 +406,40 @@ const demo = {
   watchShortages(workerUid, cb) {
     const run = () => {
       const list = (state().shortages || [])
+        .filter((x) => !workerUid || x.workerUid === workerUid)
+        .slice().sort((a, b) => b.createdAt - a.createdAt);
+      cb(list);
+    };
+    run();
+    return subscribe(run);
+  },
+  async createDelivery({ customer, amount, note, photoBlob, audioBlob, audioMime, audioMs }) {
+    const s = state();
+    if (!s.deliveries) s.deliveries = [];
+    const p = demoAuthProfile();
+    const id = uid('dl');
+    s.deliveries.push({
+      id, workerUid: p.uid, workerName: p.name || '', customer: String(customer || '').trim(),
+      amount: Number(amount || 0), note: String(note || '').trim(), dayId: dayId(),
+      createdAt: nowMs(), photoChunks: photoBlob ? 1 : 0, audioChunks: audioBlob ? 1 : 0,
+      audioMime: audioMime || '', audioMs: Number(audioMs || 0)
+    });
+    if (photoBlob) demoPhoto.set(id + ':photo', photoBlob);
+    if (audioBlob) demoPhoto.set(id + ':audio', audioBlob);
+    saveDemo(s); emit();
+    return id;
+  },
+  async getDeliveryPart(dl, kind) { return demoPhoto.get(dl.id + ':' + kind) || null; },
+  async removeDelivery(id) {
+    const s = state();
+    s.deliveries = (s.deliveries || []).filter((x) => x.id !== id);
+    demoPhoto.delete(id + ':photo');
+    demoPhoto.delete(id + ':audio');
+    saveDemo(s); emit();
+  },
+  watchDeliveries(workerUid, cb) {
+    const run = () => {
+      const list = (state().deliveries || [])
         .filter((x) => !workerUid || x.workerUid === workerUid)
         .slice().sort((a, b) => b.createdAt - a.createdAt);
       cb(list);

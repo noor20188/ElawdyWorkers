@@ -424,3 +424,7 @@ details.add-box[open] > summary { border-bottom: 1px solid var(--line); }
 .rec-ready audio { width: 100%; }
 .row-side { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
 .chip.ok { color: #86efac; background: rgba(34, 197, 94, 0.12); border-color: rgba(34, 197, 94, 0.35); }
+
+/* ---------------- التسليمات ---------------- */
+.dlv-media img { display: block; }
+.row-side { flex-wrap: wrap; justify-content: flex-end; }
