@@ -1,6 +1,6 @@
 // طبقة البيانات: وضع تجريبي (على الجهاز) + وضع حقيقي (Firebase)
-import { firebaseConfig, IS_CONFIGURED, WORKER_EMAIL_DOMAIN } from './firebase-config.js?v=15';
-import { dayId, weekStartId, cairoNow, p2, ymd } from './util.js?v=15';
+import { firebaseConfig, IS_CONFIGURED, WORKER_EMAIL_DOMAIN } from './firebase-config.js?v=16';
+import { dayId, weekStartId, cairoNow, p2, ymd } from './util.js?v=16';
 
 const params = new URLSearchParams(location.search);
 export const DEMO = params.has('demo') || !IS_CONFIGURED;
@@ -348,6 +348,12 @@ const live = {
   current() { return this._profile; },
 
   async loginWorker(username, password) {
+    const { authMod, auth } = this._fb;
+    const email = `${String(username).trim().toLowerCase()}@${WORKER_EMAIL_DOMAIN}`;
+    await authMod.signInWithEmailAndPassword(auth, email, password);
+  },
+
+  async loginAdminPassword(username, password) {
     const { authMod, auth } = this._fb;
     const email = `${String(username).trim().toLowerCase()}@${WORKER_EMAIL_DOMAIN}`;
     await authMod.signInWithEmailAndPassword(auth, email, password);
