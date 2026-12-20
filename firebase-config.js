@@ -2,12 +2,12 @@
 // طول ما القيم دي فاضية، التطبيق بيشتغل في وضع تجريبي ببيانات محفوظة على الجهاز.
 
 export const firebaseConfig = {
-  apiKey: 'PASTE_API_KEY',
-  authDomain: 'PASTE_PROJECT.firebaseapp.com',
-  projectId: 'PASTE_PROJECT',
-  storageBucket: 'PASTE_PROJECT.firebasestorage.app',
-  messagingSenderId: 'PASTE_SENDER_ID',
-  appId: 'PASTE_APP_ID'
+  apiKey: 'AIzaSyDgU1OFkxJ8HCmSObY-mJ2psWLQfQD5Xq4',
+  authDomain: 'elawdy-workers.firebaseapp.com',
+  projectId: 'elawdy-workers',
+  storageBucket: 'elawdy-workers.firebasestorage.app',
+  messagingSenderId: '437406504358',
+  appId: '1:437406504358:web:64fe932a7402c720516b67'
 };
 
 export const IS_CONFIGURED = !String(firebaseConfig.apiKey).startsWith('PASTE');
