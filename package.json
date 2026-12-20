@@ -10,6 +10,7 @@
     "notify": "node notify-tasks.mjs"
   },
   "dependencies": {
+    "@google-cloud/firestore": "^9.4.1",
     "firebase-admin": "^14.7.0"
   }
 }
