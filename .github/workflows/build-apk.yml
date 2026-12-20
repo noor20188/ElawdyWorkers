@@ -34,12 +34,7 @@ jobs:
         run: |
           npm i -g @bubblewrap/cli
           mkdir -p "$HOME/.bubblewrap"
-          python3 - <<EOF
-import json, os
-cfg = {"jdkPath": os.environ["JAVA_HOME"], "androidSdkPath": os.environ["ANDROID_HOME"]}
-open(os.path.expanduser("~/.bubblewrap/config.json"), "w").write(json.dumps(cfg))
-print("bubblewrap config", cfg)
-EOF
+          python3 -c "import json,os;open(os.path.expanduser('~/.bubblewrap/config.json'),'w').write(json.dumps({'jdkPath':os.environ['JAVA_HOME'],'androidSdkPath':os.environ['ANDROID_HOME']}))"
       - name: Keystore
         run: |
           keytool -genkeypair -v -keystore android.keystore -alias elawdy \
