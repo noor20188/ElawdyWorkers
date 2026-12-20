@@ -6,7 +6,8 @@
   "description": "تطبيق عمال العوضي للاستيراد والتجارة — مهام وخصومات وإشعارات",
   "scripts": {
     "close-day": "node close-day.mjs",
-    "serve": "python3 -m http.server 8080"
+    "serve": "python3 -m http.server 8080",
+    "notify": "node notify-tasks.mjs"
   },
   "dependencies": {
     "firebase-admin": "^14.7.0"
