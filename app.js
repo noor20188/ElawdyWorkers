@@ -1,9 +1,9 @@
 // واجهة تطبيق العمال — العوضي للاستيراد والتجارة
-import { store, DEMO, authError } from './store.js?v=6';
+import { store, DEMO, authError } from './store.js?v=7';
 import {
   dayId, weekStartId, dayLabel, dayShort, fmtTime, fmtDateTime, money,
   cairoNow, cairoToMs, ymd, p2, fromDayId
-} from './util.js?v=6';
+} from './util.js?v=7';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
