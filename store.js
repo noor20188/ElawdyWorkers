@@ -1,6 +1,6 @@
 // طبقة البيانات: وضع تجريبي (على الجهاز) + وضع حقيقي (Firebase)
-import { firebaseConfig, IS_CONFIGURED, WORKER_EMAIL_DOMAIN } from './firebase-config.js?v=20';
-import { dayId, weekStartId, cairoNow, p2, ymd } from './util.js?v=20';
+import { firebaseConfig, IS_CONFIGURED, WORKER_EMAIL_DOMAIN } from './firebase-config.js?v=21';
+import { dayId, weekStartId, cairoNow, p2, ymd } from './util.js?v=21';
 
 const params = new URLSearchParams(location.search);
 export const DEMO = params.has('demo') || !IS_CONFIGURED;
@@ -32,6 +32,26 @@ export function authError(e) {
 const DKEY = 'elawdy_workers_demo_v1';
 const SKEY = 'elawdy_workers_demo_session_v1';
 const listeners = new Set();
+
+// تسجيلات النواقص في الوضع التجريبي بتتحفظ في الذاكرة بس (مش في localStorage)
+const demoAudio = new Map();
+
+async function blobToB64(blob) {
+  const buf = new Uint8Array(await blob.arrayBuffer());
+  let out = '';
+  const CH = 0x8000;
+  for (let i = 0; i < buf.length; i += CH) {
+    out += String.fromCharCode.apply(null, buf.subarray(i, i + CH));
+  }
+  return btoa(out);
+}
+
+function b64ToBlob(b64, mime) {
+  const bin = atob(b64);
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return new Blob([arr], { type: mime || 'audio/webm' });
+}
 
 function nowMs() { return Date.now(); }
 function at21(daysFromToday = 0) {
@@ -287,6 +307,42 @@ const demo = {
     s.notifications.forEach((n) => { if (n.workerUid === workerUid) n.read = true; });
     saveDemo(s); emit();
   },
+  async createShortage({ text, mime, durationMs, blob }) {
+    const s = state();
+    if (!s.shortages) s.shortages = [];
+    const p = demoAuthProfile();
+    const id = uid('sh');
+    s.shortages.push({
+      id, workerUid: p.uid, workerName: p.name || '', text: String(text || '').trim(),
+      mime: mime || 'audio/webm', durationMs: Number(durationMs || 0), status: 'open', createdAt: nowMs()
+    });
+    if (blob) demoAudio.set(id, blob);
+    saveDemo(s); emit();
+    return id;
+  },
+  async getShortageAudio(sh) { return demoAudio.get(sh.id) || null; },
+  async setShortageStatus(id, status) {
+    const s = state();
+    const x = (s.shortages || []).find((y) => y.id === id);
+    if (x) { x.status = status; x.doneAt = status === 'done' ? nowMs() : null; }
+    saveDemo(s); emit();
+  },
+  async removeShortage(id) {
+    const s = state();
+    s.shortages = (s.shortages || []).filter((y) => y.id !== id);
+    demoAudio.delete(id);
+    saveDemo(s); emit();
+  },
+  watchShortages(workerUid, cb) {
+    const run = () => {
+      const list = (state().shortages || [])
+        .filter((x) => !workerUid || x.workerUid === workerUid)
+        .slice().sort((a, b) => b.createdAt - a.createdAt);
+      cb(list);
+    };
+    run();
+    return subscribe(run);
+  },
   async loadSettings() { return state().settings; },
   async saveSettings(patch) { const s = state(); Object.assign(s.settings, patch); saveDemo(s); emit(); }
 };
@@ -428,6 +484,67 @@ const live = {
   async removeWorker(wid) {
     const { fsMod } = this._fb;
     await fsMod.deleteDoc(this._d('workers', wid));
+  },
+
+  // ---------- النواقص ----------
+  async createShortage({ text, mime, durationMs, blob }) {
+    const { fsMod } = this._fb;
+    const p = this._profile || {};
+    const ref = fsMod.doc(this._c('shortages'));
+    await fsMod.setDoc(ref, {
+      workerUid: p.uid,
+      workerName: p.name || '',
+      text: String(text || '').trim(),
+      mime: mime || 'audio/webm',
+      durationMs: Number(durationMs || 0),
+      status: 'open',
+      createdAt: fsMod.serverTimestamp()
+    });
+    if (blob && blob.size) {
+      const b64 = await blobToB64(blob);
+      const CH = 300000;
+      const parts = [];
+      for (let i = 0; i < b64.length; i += CH) parts.push(b64.slice(i, i + CH));
+      for (let i = 0; i < parts.length; i++) {
+        await fsMod.setDoc(fsMod.doc(this._c(`shortages/${ref.id}/audio`)), { b64: parts[i], i });
+      }
+      await fsMod.updateDoc(ref, { chunks: parts.length, size: blob.size });
+    }
+    return ref.id;
+  },
+
+  async getShortageAudio(sh) {
+    const { fsMod } = this._fb;
+    if (!sh || !sh.chunks) return null;
+    const snap = await fsMod.getDocs(this._c(`shortages/${sh.id}/audio`));
+    const parts = snap.docs.map((d) => d.data()).sort((a, b) => (a.i || 0) - (b.i || 0)).map((d) => d.b64);
+    return b64ToBlob(parts.join(''), sh.mime);
+  },
+
+  async setShortageStatus(id, status) {
+    const { fsMod } = this._fb;
+    await fsMod.updateDoc(this._d('shortages', id), {
+      status,
+      doneAt: status === 'done' ? fsMod.serverTimestamp() : null
+    });
+  },
+
+  async removeShortage(id) {
+    const { fsMod } = this._fb;
+    await fsMod.deleteDoc(this._d('shortages', id));
+  },
+
+  watchShortages(workerUid, cb) {
+    const { fsMod } = this._fb;
+    const base = workerUid
+      ? fsMod.query(this._c('shortages'), fsMod.where('workerUid', '==', workerUid))
+      : this._c('shortages');
+    return fsMod.onSnapshot(base, (snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (b.createdAt && b.createdAt.toMillis ? b.createdAt.toMillis() : 0)
+          - (a.createdAt && a.createdAt.toMillis ? a.createdAt.toMillis() : 0));
+      cb(list);
+    }, (e) => console.error('shortages', e));
   },
 
   watchWorkers(cb) {

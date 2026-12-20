@@ -1,9 +1,9 @@
 // واجهة تطبيق العمال — العوضي للاستيراد والتجارة
-import { store, DEMO, authError } from './store.js?v=20';
+import { store, DEMO, authError } from './store.js?v=21';
 import {
   dayId, weekStartId, dayLabel, dayShort, fmtTime, fmtDateTime, money,
   cairoNow, cairoToMs, ymd, p2, fromDayId
-} from './util.js?v=20';
+} from './util.js?v=21';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -13,7 +13,7 @@ let unsubs = [];
 const ui = {
   tab: 'tasks',        // worker: tasks | deductions | notifications
   adminTab: 'workers', // admin: workers | tasks | deductions
-  workers: [], tasks: [], deductions: [], advances: [], notifications: [],
+  workers: [], tasks: [], deductions: [], advances: [], notifications: [], shortages: [],
   busy: false
 };
 
@@ -199,6 +199,7 @@ function renderWorker() {
 
     <div class="tabs">
       <button class="tab ${ui.tab === 'tasks' ? 'active' : ''}" data-act="tab" data-tab="tasks">مهامي <span class="badge hidden" id="badgeTasks"></span></button>
+      <button class="tab ${ui.tab === 'shortages' ? 'active' : ''}" data-act="tab" data-tab="shortages">النواقص</button>
       <button class="tab ${ui.tab === 'deductions' ? 'active' : ''}" data-act="tab" data-tab="deductions">حسابي</button>
       <button class="tab ${ui.tab === 'notifications' ? 'active' : ''}" data-act="tab" data-tab="notifications">الإشعارات <span class="badge hidden" id="badgeNotif"></span></button>
     </div>
@@ -207,6 +208,12 @@ function renderWorker() {
       <section class="card ${ui.tab === 'tasks' ? '' : 'hidden'}" data-panel="tasks">
         <div class="section-title" style="padding:12px 14px 0"><span>مهام النهاردة</span><span class="chip plain" id="tasksChip">—</span></div>
         <div id="taskList"></div>
+      </section>
+
+      <section class="card ${ui.tab === 'shortages' ? '' : 'hidden'}" data-panel="shortages">
+        <div class="section-title" style="padding:12px 14px 0"><span>النواقص</span><span class="chip plain" id="shortChip">—</span></div>
+        <div id="recBox" style="padding:14px"></div>
+        <div id="shortList"></div>
       </section>
 
       <section class="${ui.tab === 'deductions' ? '' : 'hidden'}" data-panel="deductions" style="display:flex;flex-direction:column;gap:12px">
@@ -263,7 +270,193 @@ function feedItems() {
   return out.filter((x) => x.ts).sort((a, b) => b.ts - a.ts);
 }
 
+/* ---------------- النواقص: التسجيل الصوتي ---------------- */
+
+const rec = {
+  state: 'idle', mediaRec: null, chunks: [], stream: null, blob: null, url: null,
+  startedAt: 0, timer: null, secs: 0, mime: 'audio/webm', painted: '', audioEl: null
+};
+
+function recReset() {
+  clearInterval(rec.timer);
+  if (rec.stream) { try { rec.stream.getTracks().forEach((t) => t.stop()); } catch (e) { /* ignore */ } }
+  if (rec.url) { try { URL.revokeObjectURL(rec.url); } catch (e) { /* ignore */ } }
+  rec.state = 'idle'; rec.mediaRec = null; rec.chunks = []; rec.stream = null;
+  rec.blob = null; rec.url = null; rec.secs = 0; rec.painted = '';
+}
+
+function paintRec() {
+  const box = $('#recBox');
+  if (!box) return;
+  const key = rec.state;
+  if (rec.painted === key) return;
+  rec.painted = key;
+
+  if (rec.state === 'recording') {
+    box.innerHTML = `
+      <button class="rec-btn rec-on" data-act="rec-stop">⏹<span>وقّف التسجيل</span></button>
+      <p class="rec-hint">بيسجل… <b id="recTime">0:00</b> — أقصى حاجة دقيقة</p>`;
+    return;
+  }
+
+  if (rec.state === 'ready') {
+    box.innerHTML = `
+      <div class="rec-ready">
+        <audio controls src="${rec.url}" style="width:100%"></audio>
+        <div class="grid2" style="margin-top:10px">
+          <button class="btn btn-ghost" data-act="rec-again">سجّل تاني</button>
+          <button class="btn btn-gold" data-act="rec-send">ابعت لصاحب المصنع</button>
+        </div>
+        <div class="field" style="margin-top:10px">
+          <label>ملاحظة قصيرة (اختياري)</label>
+          <input id="recNote" placeholder="مثال: محتاج ٢ كرتونة غرا" value="${esc(rec.text || '')}" />
+        </div>
+      </div>`;
+    return;
+  }
+
+  box.innerHTML = `
+    <button class="rec-btn" data-act="rec-start">🎤<span>اضغط واتكلم</span></button>
+    <p class="rec-hint">قول اللي ناقص أو محتاجه — اضغط تاني عشان توقف. أقصى حاجة دقيقة.</p>`;
+}
+
+async function recStart() {
+  if (!navigator.mediaDevices || !window.MediaRecorder) {
+    toast('المتصفح ده مش بيسجل صوت', true);
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus'
+      : (MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : '');
+    const mr = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+    rec.mediaRec = mr;
+    rec.chunks = [];
+    rec.stream = stream;
+    rec.mime = mr.mimeType || mime || 'audio/webm';
+    mr.ondataavailable = (e) => { if (e.data && e.data.size) rec.chunks.push(e.data); };
+    mr.onstop = () => {
+      try { rec.stream.getTracks().forEach((t) => t.stop()); } catch (e) { /* ignore */ }
+      rec.blob = new Blob(rec.chunks, { type: rec.mime });
+      rec.url = URL.createObjectURL(rec.blob);
+      rec.state = 'ready';
+      rec.painted = '';
+      paintRec();
+    };
+    mr.start();
+    rec.state = 'recording';
+    rec.startedAt = Date.now();
+    rec.secs = 0;
+    rec.painted = '';
+    paintRec();
+    clearInterval(rec.timer);
+    rec.timer = setInterval(() => {
+      rec.secs = Math.floor((Date.now() - rec.startedAt) / 1000);
+      const el = $('#recTime');
+      if (el) el.textContent = `0:${String(Math.min(59, rec.secs)).padStart(2, '0')}`;
+      if (rec.secs >= 60) recStop();
+    }, 500);
+  } catch (e) {
+    toast('مش قادر أفتح المايك — اسمح للمتصفح بالوصول للمايك', true);
+  }
+}
+
+function recStop() {
+  clearInterval(rec.timer);
+  if (rec.mediaRec && rec.mediaRec.state !== 'inactive') rec.mediaRec.stop();
+}
+
+async function recSend() {
+  const noteEl = $('#recNote');
+  rec.text = noteEl ? noteEl.value : '';
+  if (!rec.blob || !rec.blob.size) { toast('سجّل حاجة الأول', true); return; }
+  const btn = document.querySelector('[data-act="rec-send"]');
+  if (btn) btn.disabled = true;
+  try {
+    await store.createShortage({ text: rec.text, mime: rec.mime, durationMs: rec.secs * 1000, blob: rec.blob });
+    toast('اتبعت ✔ صاحب المصنع هيشوفه');
+    recReset();
+    paintRec();
+  } catch (e) {
+    toast(authError(e), true);
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function playShortage(id) {
+  const sh = (ui.shortages || []).find((x) => x.id === id);
+  if (!sh) return;
+  try {
+    const blob = await store.getShortageAudio(sh);
+    if (!blob) { toast('مفيش تسجيل محفوظ للتسجيل ده', true); return; }
+    if (rec.audioEl) { try { rec.audioEl.pause(); } catch (e) { /* ignore */ } }
+    const url = URL.createObjectURL(blob);
+    const a = new Audio(url);
+    rec.audioEl = a;
+    a.onended = () => { try { URL.revokeObjectURL(url); } catch (e) { /* ignore */ } };
+    await a.play();
+  } catch (e) {
+    toast('مش قادر أشغل التسجيل', true);
+  }
+}
+
+const shortTime = (sh) => {
+  const ms = sh.createdAt && sh.createdAt.toMillis ? sh.createdAt.toMillis() : Number(sh.createdAt || 0);
+  return ms ? fmtDateTime(ms) : '';
+};
+
+function paintWorkerShortages() {
+  const list = ui.shortages || [];
+  const chip = $('#shortChip');
+  if (chip) chip.textContent = list.length ? `${list.length} تسجيل` : 'مفيش';
+  const el = $('#shortList');
+  if (!el) return;
+  el.innerHTML = list.length ? list.map((sh) => `
+    <div class="row">
+      <div class="row-main">
+        <div class="row-title">${sh.text ? esc(sh.text) : 'تسجيل صوتي'}</div>
+        <div class="row-sub">${shortTime(sh)}${sh.durationMs ? ` • ${Math.round(sh.durationMs / 1000)} ثانية` : ''}</div>
+      </div>
+      <div class="row-side">
+        <button class="btn btn-ghost btn-sm" data-act="short-play" data-id="${sh.id}">▶ اسمع</button>
+        <span class="chip ${sh.status === 'done' ? 'ok' : 'plain'}">${sh.status === 'done' ? 'تم' : 'قيد الانتظار'}</span>
+      </div>
+    </div>`).join('') : '<div class="empty">لسه مسجلتش نواقص. اضغط الزرار اللي فوق وسجّل.</div>';
+}
+
+function paintAdminShortages() {
+  const list = (ui.shortages || []).slice().sort((a, b) => {
+    const ad = a.status === 'done' ? 1 : 0;
+    const bd = b.status === 'done' ? 1 : 0;
+    if (ad !== bd) return ad - bd;
+    const at = a.createdAt && a.createdAt.toMillis ? a.createdAt.toMillis() : 0;
+    const bt = b.createdAt && b.createdAt.toMillis ? b.createdAt.toMillis() : 0;
+    return bt - at;
+  });
+  const open = list.filter((x) => x.status !== 'done').length;
+  const badge = $('#badgeShort');
+  if (badge) {
+    badge.textContent = open ? String(open) : '';
+    badge.classList.toggle('hidden', !open);
+  }
+  const el = $('#adminShortList');
+  if (!el) return;
+  el.innerHTML = list.length ? list.map((sh) => `
+    <div class="row">
+      <div class="row-main">
+        <div class="row-title">${esc(sh.workerName || 'عامل')}${sh.text ? ` — ${esc(sh.text)}` : ''}</div>
+        <div class="row-sub">${shortTime(sh)}${sh.durationMs ? ` • ${Math.round(sh.durationMs / 1000)} ثانية` : ''}</div>
+      </div>
+      <div class="row-side">
+        <button class="btn btn-ghost btn-sm" data-act="short-play" data-id="${sh.id}">▶ اسمع</button>
+        <button class="btn ${sh.status === 'done' ? 'btn-ghost' : 'btn-gold'} btn-sm" data-act="short-toggle" data-id="${sh.id}" data-status="${sh.status === 'done' ? 'open' : 'done'}">${sh.status === 'done' ? 'رجّعه' : 'تم ✔'}</button>
+      </div>
+    </div>`).join('') : '<div class="empty">مفيش نواقص مسجلة.</div>';
+}
+
 function paintWorker() {
+  paintRec();
+  paintWorkerShortages();
   const mine = ui.tasks;
   const tToday = tasksForDay(mine);
   const doneToday = tToday.filter((t) => t.status === 'done').length;
@@ -429,6 +622,7 @@ function renderAdmin() {
     <div class="tabs">
       <button class="tab ${t === 'workers' ? 'active' : ''}" data-act="admin-tab" data-tab="workers">العمال</button>
       <button class="tab ${t === 'tasks' ? 'active' : ''}" data-act="admin-tab" data-tab="tasks">المهام</button>
+      <button class="tab ${t === 'shortages' ? 'active' : ''}" data-act="admin-tab" data-tab="shortages">النواقص <span class="badge hidden" id="badgeShort"></span></button>
       <button class="tab ${t === 'deductions' ? 'active' : ''}" data-act="admin-tab" data-tab="deductions">الخصومات</button>
       <button class="tab ${t === 'advances' ? 'active' : ''}" data-act="admin-tab" data-tab="advances">السلف</button>
     </div>
@@ -489,6 +683,10 @@ function renderAdmin() {
         <div class="stack" id="adminTaskList" style="margin-top:12px"></div>
       </section>
 
+      <section class="${t === 'shortages' ? '' : 'hidden'}" data-panel="shortages">
+        <div class="card"><div id="adminShortList"></div></div>
+      </section>
+
       <section class="${t === 'deductions' ? '' : 'hidden'}" data-panel="deductions">
         <div class="card"><div id="adminDedList"></div></div>
       </section>
@@ -513,6 +711,7 @@ function renderAdmin() {
 }
 
 function paintAdmin() {
+  paintAdminShortages();
   const workers = ui.workers;
   const byUid = Object.fromEntries(workers.map((w) => [w.uid, w]));
   const wDed = weekDeductions(ui.deductions);
@@ -683,6 +882,20 @@ document.addEventListener('click', async (ev) => {
     ui.adminTab = el.dataset.tab;
     renderAdmin();
     paint();
+    return;
+  }
+
+  if (act === 'rec-start') { await recStart(); return; }
+  if (act === 'rec-stop') { recStop(); return; }
+  if (act === 'rec-again') { recReset(); paintRec(); return; }
+  if (act === 'rec-send') { await recSend(); return; }
+  if (act === 'short-play') { el.disabled = true; await playShortage(el.dataset.id); el.disabled = false; return; }
+
+  if (act === 'short-toggle') {
+    try {
+      await store.setShortageStatus(el.dataset.id, el.dataset.status);
+      toast(el.dataset.status === 'done' ? 'اتعلم تم ✔' : 'رجّعته للنواقص');
+    } catch (e) { toast(authError(e), true); }
     return;
   }
 
@@ -890,11 +1103,13 @@ function attachSubs() {
     unsubs.push(store.watchDeductions(profile.uid, (l) => { ui.deductions = l; paint(); }));
     unsubs.push(store.watchAdvances(profile.uid, (l) => { ui.advances = l; paint(); }));
     unsubs.push(store.watchNotifications(profile.uid, (l) => { ui.notifications = l; paint(); }));
+    unsubs.push(store.watchShortages(profile.uid, (l) => { ui.shortages = l; paint(); }));
   } else if (profile.role === 'admin') {
     unsubs.push(store.watchWorkers((l) => { ui.workers = l; paint(); }));
     unsubs.push(store.watchTasks(null, (l) => { ui.tasks = l; paint(); }));
     unsubs.push(store.watchDeductions(null, (l) => { ui.deductions = l; paint(); }));
     unsubs.push(store.watchAdvances(null, (l) => { ui.advances = l; paint(); }));
+    unsubs.push(store.watchShortages(null, (l) => { ui.shortages = l; paint(); }));
   }
 }
 

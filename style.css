@@ -393,3 +393,34 @@ details.add-box[open] > summary { border-bottom: 1px solid var(--line); }
   .brand-copy h1 { font-size: 19px; }
   .stats.three { grid-template-columns: repeat(3, 1fr); }
 }
+
+/* ---------------- النواقص: زرار التسجيل ---------------- */
+.rec-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 148px;
+  font-family: inherit;
+  font-size: 30px;
+  font-weight: 900;
+  color: #fff;
+  background: radial-gradient(circle at 50% 30%, #ef4444 0%, #b91c1c 85%);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  border-radius: 22px;
+  box-shadow: 0 12px 26px rgba(185, 28, 28, 0.35);
+  cursor: pointer;
+}
+.rec-btn span { font-size: 15px; font-weight: 800; }
+.rec-btn:active { transform: scale(0.99); }
+.rec-btn.rec-on { animation: recpulse 1.1s ease-in-out infinite; }
+@keyframes recpulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.55); }
+  50% { box-shadow: 0 0 0 14px rgba(239, 68, 68, 0); }
+}
+.rec-hint { margin: 10px 2px 0; font-size: 12px; color: var(--muted); text-align: center; line-height: 1.7; }
+.rec-ready audio { width: 100%; }
+.row-side { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.chip.ok { color: #86efac; background: rgba(34, 197, 94, 0.12); border-color: rgba(34, 197, 94, 0.35); }
