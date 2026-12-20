@@ -1,6 +1,6 @@
 // طبقة البيانات: وضع تجريبي (على الجهاز) + وضع حقيقي (Firebase)
-import { firebaseConfig, IS_CONFIGURED, WORKER_EMAIL_DOMAIN } from './firebase-config.js?v=21';
-import { dayId, weekStartId, cairoNow, p2, ymd } from './util.js?v=21';
+import { firebaseConfig, IS_CONFIGURED, WORKER_EMAIL_DOMAIN } from './firebase-config.js?v=22';
+import { dayId, weekStartId, cairoNow, p2, ymd } from './util.js?v=22';
 
 const params = new URLSearchParams(location.search);
 export const DEMO = params.has('demo') || !IS_CONFIGURED;
@@ -491,6 +491,15 @@ const live = {
     const { fsMod } = this._fb;
     const p = this._profile || {};
     const ref = fsMod.doc(this._c('shortages'));
+
+    // نقسم التسجيل الأول عشان المستند يتكتب مرة واحدة بعدد الأجزاء
+    let parts = [];
+    if (blob && blob.size) {
+      const b64 = await blobToB64(blob);
+      const CH = 300000;
+      for (let i = 0; i < b64.length; i += CH) parts.push(b64.slice(i, i + CH));
+    }
+
     await fsMod.setDoc(ref, {
       workerUid: p.uid,
       workerName: p.name || '',
@@ -498,17 +507,13 @@ const live = {
       mime: mime || 'audio/webm',
       durationMs: Number(durationMs || 0),
       status: 'open',
+      chunks: parts.length,
+      size: blob && blob.size ? blob.size : 0,
       createdAt: fsMod.serverTimestamp()
     });
-    if (blob && blob.size) {
-      const b64 = await blobToB64(blob);
-      const CH = 300000;
-      const parts = [];
-      for (let i = 0; i < b64.length; i += CH) parts.push(b64.slice(i, i + CH));
-      for (let i = 0; i < parts.length; i++) {
-        await fsMod.setDoc(fsMod.doc(this._c(`shortages/${ref.id}/audio`)), { b64: parts[i], i });
-      }
-      await fsMod.updateDoc(ref, { chunks: parts.length, size: blob.size });
+
+    for (let i = 0; i < parts.length; i++) {
+      await fsMod.setDoc(fsMod.doc(this._c(`shortages/${ref.id}/audio`)), { b64: parts[i], i });
     }
     return ref.id;
   },
