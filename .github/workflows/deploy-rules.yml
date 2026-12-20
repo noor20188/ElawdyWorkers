@@ -1,0 +1,44 @@
+name: نشر قواعد Firestore و Storage
+
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: مفتاح الخدمة
+        run: printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > /tmp/sa.json
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+
+      - name: صلاحيات الحساب
+        run: |
+          gcloud auth activate-service-account --key-file=/tmp/sa.json
+          gcloud config set project elawdy-workers
+          gcloud projects get-iam-policy elawdy-workers --flatten="bindings[].members" --filter="bindings.members:$(gcloud auth list --format='value(account)' | head -1)" --format="value(bindings.role)" || true
+
+      - name: تفعيل APIs
+        run: |
+          gcloud services enable storage.googleapis.com firebasestorage.googleapis.com firebaserules.googleapis.com --project=elawdy-workers || true
+
+      - name: إنشاء الباكِت لو مش موجود
+        run: |
+          if gcloud storage buckets describe gs://elawdy-workers.firebasestorage.app >/dev/null 2>&1; then
+            echo "bucket already exists"
+          else
+            gcloud storage buckets create gs://elawdy-workers.firebasestorage.app --project=elawdy-workers --location=europe-west1 --uniform-bucket-level-access || echo "CREATE FAILED"
+          fi
+          gcloud storage buckets describe gs://elawdy-workers.firebasestorage.app || true
+
+      - name: نشر القواعد
+        run: |
+          export GOOGLE_APPLICATION_CREDENTIALS=/tmp/sa.json
+          npx --yes firebase-tools@13 deploy --only firestore:rules,storage --project elawdy-workers --non-interactive
