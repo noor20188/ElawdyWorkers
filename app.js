@@ -1,9 +1,9 @@
 // واجهة تطبيق العمال — العوضي للاستيراد والتجارة
-import { store, DEMO, authError } from './store.js?v=9';
+import { store, DEMO, authError } from './store.js?v=10';
 import {
   dayId, weekStartId, dayLabel, dayShort, fmtTime, fmtDateTime, money,
   cairoNow, cairoToMs, ymd, p2, fromDayId
-} from './util.js?v=9';
+} from './util.js?v=10';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -221,6 +221,35 @@ function renderWorker() {
     </div>`;
 }
 
+/* ---------------- سجل الإشعارات (مشتق من المهام والخصومات والسلف) ---------------- */
+
+const FEED_LABEL = { task: 'مهمة جديدة', missed: 'مهمة لم تُنجز', ded: 'خصم', adv: 'سلفة' };
+
+const seenKey = () => `elawdy:notifSeen:${profile ? profile.uid : 'anon'}`;
+const getSeen = () => { try { return Number(localStorage.getItem(seenKey()) || 0); } catch (e) { return 0; } };
+const setSeen = (ms) => { try { localStorage.setItem(seenKey(), String(ms)); } catch (e) {} };
+
+function feedItems() {
+  const out = [];
+  for (const t of ui.tasks) {
+    if (t.createdAt) out.push({ id: 'tn-' + t.id, kind: 'task', body: t.title, amount: null, ts: t.createdAt });
+    if (t.status === 'missed') {
+      out.push({
+        id: 'tm-' + t.id, kind: 'missed', body: t.title,
+        amount: Number(t.appliedDeduction || t.deduction || 0) || null,
+        ts: t.missedAt || t.dueAt || t.createdAt || 0
+      });
+    }
+  }
+  for (const d of ui.deductions) {
+    out.push({ id: 'd-' + d.id, kind: 'ded', body: d.taskTitle || 'خصم مهمة', amount: Number(d.amount || 0), ts: d.createdAt || 0 });
+  }
+  for (const a of ui.advances) {
+    out.push({ id: 'a-' + a.id, kind: 'adv', body: a.note || 'سلفة', amount: Number(a.amount || 0), ts: a.createdAt || 0 });
+  }
+  return out.filter((x) => x.ts).sort((a, b) => b.ts - a.ts);
+}
+
 function paintWorker() {
   const mine = ui.tasks;
   const tToday = tasksForDay(mine);
@@ -229,7 +258,9 @@ function paintWorker() {
   const wAdv = weekAdvances(ui.advances);
   const wTotal = sum(wDed);
   const base = Number(profile.weeklyBasePay || 0);
-  const unread = ui.notifications.filter((n) => !n.read).length;
+  const feed = feedItems();
+  const seenAt = getSeen();
+  const unread = feed.filter((f) => f.ts > seenAt).length;
 
   const advTotal = sum(wAdv);
   const left = Math.max(0, base - wTotal - advTotal);
@@ -333,17 +364,27 @@ function paintWorker() {
       : '<div class="empty">مفيش خصومات عليك الأسبوع ده 👏</div>';
   }
 
+  const badge = $('#badgeNotif');
+  if (badge) {
+    badge.textContent = unread > 9 ? '9+' : String(unread);
+    badge.classList.toggle('hidden', unread === 0);
+  }
+
   const notifList = $('#notifList');
   if (notifList) {
-    notifList.innerHTML = ui.notifications.length ? ui.notifications.map((n) => `
-      <div class="notif ${n.read ? '' : 'unread'}" data-act="read-one" data-id="${n.id}">
+    notifList.innerHTML = feed.length ? feed.map((f) => {
+      const isNew = f.ts > seenAt;
+      const amount = f.amount == null ? '' : ` <span class="chip plain">${money(f.amount)}</span>`;
+      return `
+      <div class="notif ${isNew ? 'unread' : ''}">
         <span class="dot"></span>
         <div class="row-main">
-          <div class="n-title">${esc(n.title)}</div>
-          <div class="n-body">${esc(n.body)}</div>
-          <div class="n-time">${fmtDateTime(n.createdAt)}</div>
+          <div class="n-title">${esc(FEED_LABEL[f.kind] || '')}${amount}</div>
+          <div class="n-body">${esc(f.body)}</div>
+          <div class="n-time">${fmtDateTime(f.ts)}</div>
         </div>
-      </div>`).join('') : '<div class="empty">مفيش إشعارات لسه</div>';
+      </div>`;
+    }).join('') : '<div class="empty">مفيش إشعارات لسه</div>';
   }
 
   const b1 = $('#badgeTasks');
@@ -460,8 +501,8 @@ function paintAdmin() {
       return `
         <div class="row">
           <div class="row-main">
-            <div class="row-title">${esc(w.name)} <span class="pill" style="margin-inline-start:6px">${esc(w.username)}</span></div>
-            <div class="row-sub">
+            <div class="row-title">${esc(w.name)}</div>
+            <div class="row-sub">${w.username ? `اسم الدخول: ${esc(w.username)} • ` : ''}
               ${w.phone ? `واتساب ${phoneLabel(w.phone)} • ` : ''}${Number(w.weeklyBasePay || 0) > 0 ? `القبض ${money(w.weeklyBasePay)} • ` : ''}
               النهاردة: ${open} جارية، ${done} خلصت${missed ? `، ${missed} فاتت` : ''}
             </div>
@@ -600,8 +641,10 @@ document.addEventListener('click', async (ev) => {
 
   if (act === 'tab') {
     ui.tab = el.dataset.tab;
+    if (ui.tab === 'notifications') setSeen(Date.now());
     $$('[data-act="tab"]').forEach((b) => b.classList.toggle('active', b === el));
     $$('[data-panel]').forEach((p) => p.classList.toggle('hidden', p.dataset.panel !== ui.tab));
+    paint();
     return;
   }
 
@@ -632,7 +675,10 @@ document.addEventListener('click', async (ev) => {
   }
 
   if (act === 'read-all') {
-    try { await store.markAllRead(profile.uid); toast('اتعلّم كله مقروء'); } catch (e) { toast(authError(e), true); }
+    setSeen(Date.now());
+    paint();
+    try { await store.markAllRead(profile.uid); } catch (e) { /* ignore */ }
+    toast('اتعلّم كله مقروء');
     return;
   }
 

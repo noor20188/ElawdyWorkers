@@ -1,6 +1,6 @@
 // طبقة البيانات: وضع تجريبي (على الجهاز) + وضع حقيقي (Firebase)
-import { firebaseConfig, IS_CONFIGURED, WORKER_EMAIL_DOMAIN } from './firebase-config.js?v=9';
-import { dayId, weekStartId, cairoNow, p2, ymd } from './util.js?v=9';
+import { firebaseConfig, IS_CONFIGURED, WORKER_EMAIL_DOMAIN } from './firebase-config.js?v=10';
+import { dayId, weekStartId, cairoNow, p2, ymd } from './util.js?v=10';
 
 const params = new URLSearchParams(location.search);
 export const DEMO = params.has('demo') || !IS_CONFIGURED;
@@ -415,7 +415,9 @@ const live = {
           dueAt: v.dueAt && v.dueAt.toMillis ? v.dueAt.toMillis() : Number(v.dueAt || 0),
           status: v.status || 'open',
           doneAt: v.doneAt && v.doneAt.toMillis ? v.doneAt.toMillis() : (v.doneAt || null),
-          createdAt: v.createdAt && v.createdAt.toMillis ? v.createdAt.toMillis() : 0
+          createdAt: v.createdAt && v.createdAt.toMillis ? v.createdAt.toMillis() : 0,
+          missedAt: v.missedAt && v.missedAt.toMillis ? v.missedAt.toMillis() : (v.missedAt || null),
+          appliedDeduction: Number(v.appliedDeduction || 0)
         };
       }).sort((a, b) => b.dueAt - a.dueAt);
       cb(list);
