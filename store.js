@@ -1,6 +1,6 @@
 // طبقة البيانات: وضع تجريبي (على الجهاز) + وضع حقيقي (Firebase)
-import { firebaseConfig, IS_CONFIGURED, WORKER_EMAIL_DOMAIN } from './firebase-config.js?v=18';
-import { dayId, weekStartId, cairoNow, p2, ymd } from './util.js?v=18';
+import { firebaseConfig, IS_CONFIGURED, WORKER_EMAIL_DOMAIN } from './firebase-config.js?v=19';
+import { dayId, weekStartId, cairoNow, p2, ymd } from './util.js?v=19';
 
 const params = new URLSearchParams(location.search);
 export const DEMO = params.has('demo') || !IS_CONFIGURED;
@@ -403,16 +403,20 @@ const live = {
     const { fsMod } = this._fb;
     const id = String(uid || '').trim();
     if (!id) throw new Error('حط كود الحساب الأول');
-    await fsMod.setDoc(this._d('workers', id), {
+    const patch = {
       name: String(name || '').trim() || 'عامل',
-      username: String(username || '').trim().toLowerCase(),
-      phone: String(phone || '').replace(/\D/g, ''),
-      weeklyBasePay: Number(weeklyBasePay || 0),
       active: true,
       role: 'worker',
       ownerUid: (this._profile && this._profile.uid) || '',
       activatedAt: fsMod.serverTimestamp()
-    }, { merge: true });
+    };
+    // ما نمسحش بيانات موجودة لو الخانة سيبتها فاضية
+    const uname = String(username || '').trim().toLowerCase();
+    if (uname) patch.username = uname;
+    const ph = String(phone || '').replace(/\D/g, '');
+    if (ph) patch.phone = ph;
+    if (Number(weeklyBasePay || 0) > 0) patch.weeklyBasePay = Number(weeklyBasePay);
+    await fsMod.setDoc(this._d('workers', id), patch, { merge: true });
     return id;
   },
 
