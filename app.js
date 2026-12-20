@@ -1,9 +1,9 @@
 // واجهة تطبيق العمال — العوضي للاستيراد والتجارة
-import { store, DEMO, authError } from './store.js?v=11';
+import { store, DEMO, authError } from './store.js?v=12';
 import {
   dayId, weekStartId, dayLabel, dayShort, fmtTime, fmtDateTime, money,
   cairoNow, cairoToMs, ymd, p2, fromDayId
-} from './util.js?v=11';
+} from './util.js?v=12';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -386,6 +386,7 @@ function paintWorker() {
         </div>
       </div>`;
     }).join('') : '<div class="empty">مفيش إشعارات لسه</div>';
+    if (ui.tab === 'notifications' && unread > 0) setSeen(Date.now());
   }
 
   const b1 = $('#badgeTasks');
@@ -642,7 +643,6 @@ document.addEventListener('click', async (ev) => {
 
   if (act === 'tab') {
     ui.tab = el.dataset.tab;
-    if (ui.tab === 'notifications') setSeen(Date.now());
     $$('[data-act="tab"]').forEach((b) => b.classList.toggle('active', b === el));
     $$('[data-panel]').forEach((p) => p.classList.toggle('hidden', p.dataset.panel !== ui.tab));
     paint();
