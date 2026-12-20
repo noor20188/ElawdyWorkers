@@ -1,6 +1,6 @@
 // طبقة البيانات: وضع تجريبي (على الجهاز) + وضع حقيقي (Firebase)
-import { firebaseConfig, IS_CONFIGURED, WORKER_EMAIL_DOMAIN } from './firebase-config.js?v=13';
-import { dayId, weekStartId, cairoNow, p2, ymd } from './util.js?v=13';
+import { firebaseConfig, IS_CONFIGURED, WORKER_EMAIL_DOMAIN } from './firebase-config.js?v=14';
+import { dayId, weekStartId, cairoNow, p2, ymd } from './util.js?v=14';
 
 const params = new URLSearchParams(location.search);
 export const DEMO = params.has('demo') || !IS_CONFIGURED;
@@ -155,6 +155,12 @@ const demo = {
     for (const cb of demoAuthListeners) cb(demoAuthProfile());
     return demoAuthProfile();
   },
+  async loginAdminPassword(username, password) {
+    const { authMod, auth } = this._fb;
+    const email = `${String(username).trim().toLowerCase()}@${WORKER_EMAIL_DOMAIN}`;
+    await authMod.signInWithEmailAndPassword(auth, email, password);
+  },
+
   async loginAdmin() {
     setDemoSession({ role: 'admin' });
     for (const cb of demoAuthListeners) cb(demoAuthProfile());

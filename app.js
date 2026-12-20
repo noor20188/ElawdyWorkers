@@ -1,9 +1,9 @@
 // واجهة تطبيق العمال — العوضي للاستيراد والتجارة
-import { store, DEMO, authError } from './store.js?v=13';
+import { store, DEMO, authError } from './store.js?v=14';
 import {
   dayId, weekStartId, dayLabel, dayShort, fmtTime, fmtDateTime, money,
   cairoNow, cairoToMs, ymd, p2, fromDayId
-} from './util.js?v=13';
+} from './util.js?v=14';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -156,11 +156,23 @@ function renderLogin() {
           <p class="err" id="loginErr"></p>
           <button class="btn btn-gold btn-block" type="submit">دخول</button>
         </form>
+        <form class="form hidden" id="adminPassForm">
+          <div class="field">
+            <label for="adminUser">اسم المستخدم</label>
+            <input id="adminUser" name="username" autocomplete="username" autocapitalize="none" value="owner" required />
+          </div>
+          <div class="field">
+            <label for="adminPass">كلمة السر</label>
+            <input id="adminPass" name="password" type="password" autocomplete="current-password" placeholder="••••" required />
+          </div>
+          <p class="err" id="adminPassErr"></p>
+          <button class="btn btn-gold btn-block" type="submit">دخول صاحب المصنع</button>
+        </form>
         <form class="form hidden" id="adminForm">
-          <p class="hint" style="font-size:12.5px;color:var(--muted);line-height:1.8">
-            دخول صاحب المصنع بحساب جوجل — منه تضيف العمال والمهام وتشوف الخصومات.
+          <p class="hint" style="font-size:12.5px;color:var(--muted);line-height:1.8;margin:10px 0 6px">
+            أو ادخل بحساب جوجل:
           </p>
-          <button class="btn btn-gold btn-block" type="submit" id="googleBtn">
+          <button class="btn btn-ghost btn-block" type="submit" id="googleBtn">
             ${DEMO ? 'دخول تجريبي كصاحب المصنع' : 'الدخول بحساب جوجل'}
           </button>
           <p class="err" id="adminErr"></p>
@@ -719,6 +731,19 @@ document.addEventListener('submit', async (ev) => {
     btn.disabled = true;
     try {
       await store.loginWorker(form.username.value, form.password.value);
+    } catch (e) {
+      err.textContent = authError(e);
+    } finally { btn.disabled = false; }
+    return;
+  }
+
+  if (form.id === 'adminPassForm') {
+    const btn = form.querySelector('button[type="submit"]');
+    const err = $('#adminPassErr');
+    err.textContent = '';
+    btn.disabled = true;
+    try {
+      await store.loginAdminPassword(form.username.value, form.password.value);
     } catch (e) {
       err.textContent = authError(e);
     } finally { btn.disabled = false; }
