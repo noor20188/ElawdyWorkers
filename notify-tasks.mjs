@@ -24,8 +24,9 @@ const LOOKBACK_DAYS = 3;
 
 const saJson = process.env.FIREBASE_SERVICE_ACCOUNT;
 if (!saJson) {
-  console.error('FIREBASE_SERVICE_ACCOUNT مش موجود');
-  process.exit(1);
+  // لسه السر ما اتحطش في الريبو - بنخرج بهدوء بدل ما نعمل فشل كل 5 دقايق
+  console.log('FIREBASE_SERVICE_ACCOUNT مش موجود - التشغيل اتخطى');
+  process.exit(0);
 }
 
 initializeApp({ credential: cert(JSON.parse(saJson)) });
