@@ -18,6 +18,41 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid == uid;
     }
 
+    function isWorker() {
+      return request.auth != null
+        && exists(/databases/$(db)/documents/workers/$(request.auth.uid))
+        && get(/databases/$(db)/documents/workers/$(request.auth.uid)).data.get('active', true) == true;
+    }
+
+    function isValidShortageCreate(data) {
+      return data.keys().hasAll([
+          'workerUid', 'workerName', 'text', 'mime', 'durationMs',
+          'status', 'chunks', 'size', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'workerUid', 'workerName', 'text', 'mime', 'durationMs',
+          'status', 'chunks', 'size', 'createdAt'
+        ])
+        && data.workerUid is string
+        && data.workerName is string && data.workerName.size() <= 200
+        && data.text is string && data.text.size() <= 1000
+        && data.mime is string && data.mime.size() <= 100 && data.mime.matches('audio/.*')
+        && data.durationMs is number && data.durationMs >= 0 && data.durationMs <= 65000
+        && data.status == 'open'
+        && data.chunks is int && data.chunks >= 0 && data.chunks <= 10
+        && data.size is number && data.size >= 0 && data.size <= 2500000
+        && data.createdAt == request.time;
+    }
+
+    function isValidAudioChunk(chunk, shortage) {
+      return chunk.keys().hasAll(['b64', 'i'])
+        && chunk.keys().hasOnly(['b64', 'i'])
+        && chunk.b64 is string && chunk.b64.size() > 0 && chunk.b64.size() <= 300000
+        && chunk.i is int && chunk.i >= 0
+        && shortage.chunks is int && shortage.chunks <= 10
+        && chunk.i < shortage.chunks;
+    }
+
     // حسابات صاحب المصنع — تتضاف من الكونسول بس
     match /admins/{uid} {
       allow read: if isSelf(uid);
@@ -80,16 +115,24 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // النواقص — العامل يسجل نواقصه هو بس، وصاحب المصنع يشوف الكل ويعلّم «تم»
+    // النواقص — العامل المفعّل يسجل نواقصه هو بس بحد أقصى للحجم، وصاحب المصنع يشوف الكل ويعلّم «تم»
     match /shortages/{id} {
+      function parentShortage() {
+        return get(/databases/$(db)/documents/shortages/$(id)).data;
+      }
+
       allow read: if isAdmin()
         || (request.auth != null && resource.data.workerUid == request.auth.uid);
-      allow create: if request.auth != null
-        && (isAdmin() || request.resource.data.workerUid == request.auth.uid);
+      allow create: if isAdmin()
+        || (isWorker()
+            && request.resource.data.workerUid == request.auth.uid
+            && isValidShortageCreate(request.resource.data));
       allow update: if isAdmin()
-        || (request.auth != null
+        || (isWorker()
             && resource.data.workerUid == request.auth.uid
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text']));
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text'])
+            && request.resource.data.text is string
+            && request.resource.data.text.size() <= 1000);
       allow delete: if isAdmin()
         || (request.auth != null && resource.data.workerUid == request.auth.uid);
 
@@ -97,12 +140,15 @@ service cloud.firestore {
       match /audio/{chunk} {
         allow read: if isAdmin()
           || (request.auth != null
-              && get(/databases/$(db)/documents/shortages/$(id)).data.workerUid == request.auth.uid);
-        allow create: if request.auth != null
-          && get(/databases/$(db)/documents/shortages/$(id)).data.workerUid == request.auth.uid;
+              && parentShortage().workerUid == request.auth.uid);
+        allow create: if isAdmin()
+          || (isWorker()
+              && parentShortage().workerUid == request.auth.uid
+              && parentShortage().status == 'open'
+              && isValidAudioChunk(request.resource.data, parentShortage()));
         allow delete: if isAdmin()
           || (request.auth != null
-              && get(/databases/$(db)/documents/shortages/$(id)).data.workerUid == request.auth.uid);
+              && parentShortage().workerUid == request.auth.uid);
         allow update: if false;
       }
     }
