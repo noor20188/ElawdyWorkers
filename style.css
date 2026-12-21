@@ -393,6 +393,7 @@ details.add-box[open] > summary { border-bottom: 1px solid var(--line); }
   .app-header { gap: 7px; padding: 11px 12px; }
   .brand { gap: 9px; }
   .brand-logo { flex: 0 0 44px; width: 44px; height: 44px; padding: 3px; border-radius: 13px; }
+  .brand-copy { flex: 1 1 auto; }
   .brand-copy h1 { font-size: 15.5px; }
   .subtitle { font-size: 11px; }
   .header-meta { gap: 6px; }
