@@ -153,6 +153,37 @@ service cloud.firestore {
       }
     }
 
+
+    // وارد المخزن — العامل يسجل اللي دخل (مورد، صنف، كمية أو وزن) من غير سعر
+    // صاحب المصنع يشوف الكل ويحذف، والعمال يشوفوا السجل
+    match /stockIn/{id} {
+      function isValidStockIn() {
+        return request.resource.data.keys().hasAll([
+            'supplier', 'item', 'qty', 'unit', 'workerUid', 'workerName', 'createdAt'
+          ])
+          && request.resource.data.keys().hasOnly([
+            'supplier', 'item', 'qty', 'unit', 'workerUid', 'workerName', 'createdAt'
+          ])
+          && request.resource.data.supplier is string
+          && request.resource.data.supplier.size() > 0 && request.resource.data.supplier.size() <= 120
+          && request.resource.data.item is string
+          && request.resource.data.item.size() > 0 && request.resource.data.item.size() <= 120
+          && request.resource.data.qty is number
+          && request.resource.data.qty > 0 && request.resource.data.qty <= 1000000
+          && request.resource.data.unit is string
+          && request.resource.data.unit in ['كيلو', 'قطعة', 'لفة', 'متر']
+          && request.resource.data.workerUid == request.auth.uid
+          && request.resource.data.workerName is string
+          && request.resource.data.workerName.size() <= 200
+          && request.resource.data.createdAt == request.time;
+      }
+
+      allow read: if isAdmin() || isWorker();
+      allow create: if (isAdmin() || isWorker()) && isValidStockIn();
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
     // أي حاجة تانية: ممنوعة
     match /{document=**} {
       allow read, write: if false;
