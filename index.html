@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#0b1120" />
   <title>تطبيق العمال — العوضي للاستيراد والتجارة</title>
-  <meta name="description" content="تطبيق عمال العوضي للاستيراد والتجارة: المهام، الوارد، النواقص، الخصومات، وقبض الخميس." />
+  <meta name="description" content="تطبيق عمال العوضي للاستيراد والتجارة: المهام، الخصومات، وقبض الخميس." />
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" href="logo.png" />
   <link rel="apple-touch-icon" href="logo.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=35" />
+  <link rel="stylesheet" href="style.css?v=36" />
 </head>
 <body>
   <div class="app">
@@ -43,7 +43,7 @@
   <div id="toast" class="toast hidden"></div>
 
   <script>
-    // شبكة أمان: لو التطبيق ما رضيش يرسم بعد 8 ثواني، نعمل reload مرة واحدة
+    // شبكة أمان: لو التطبيق ما رضيش يرسم بعد 10 ثواني، نعمل reload مرة واحدة
     (function () {
       setTimeout(function () {
         var v = document.getElementById('view');
@@ -53,9 +53,9 @@
           sessionStorage.setItem('elawdy-selfheal', '1');
         } catch (e) {}
         location.reload();
-      }, 8000);
+      }, 10000);
     })();
   </script>
-  <script type="module" src="app.js?v=35"></script>
+  <script type="module" src="app.js?v=36"></script>
 </body>
 </html>

@@ -1,9 +1,9 @@
 // واجهة تطبيق العمال — العوضي للاستيراد والتجارة
-import { store, DEMO, authError } from './store.js?v=35';
+import { store, DEMO, authError } from './store.js?v=33';
 import {
   dayId, weekStartId, dayLabel, dayShort, fmtTime, fmtDateTime, money,
   cairoNow, cairoToMs, ymd, p2, fromDayId
-} from './util.js?v=35';
+} from './util.js?v=33';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -14,7 +14,6 @@ const ui = {
   tab: 'tasks',        // worker: tasks | deductions | notifications
   adminTab: 'workers', // admin: workers | tasks | deductions
   workers: [], tasks: [], deductions: [], advances: [], notifications: [], shortages: [],
-  stockIn: [], stockUnit: 'كيلو', stockDel: null,
   busy: false
 };
 
@@ -200,7 +199,6 @@ function renderWorker() {
 
     <div class="tabs">
       <button class="tab ${ui.tab === 'tasks' ? 'active' : ''}" data-act="tab" data-tab="tasks">مهامي <span class="badge hidden" id="badgeTasks"></span></button>
-      <button class="tab ${ui.tab === 'stock' ? 'active' : ''}" data-act="tab" data-tab="stock">الوارد</button>
       <button class="tab ${ui.tab === 'shortages' ? 'active' : ''}" data-act="tab" data-tab="shortages">النواقص</button>
       <button class="tab ${ui.tab === 'deductions' ? 'active' : ''}" data-act="tab" data-tab="deductions">حسابي</button>
       <button class="tab ${ui.tab === 'notifications' ? 'active' : ''}" data-act="tab" data-tab="notifications">الإشعارات <span class="badge hidden" id="badgeNotif"></span></button>
@@ -210,12 +208,6 @@ function renderWorker() {
       <section class="card ${ui.tab === 'tasks' ? '' : 'hidden'}" data-panel="tasks">
         <div class="section-title" style="padding:12px 14px 0"><span>مهام النهاردة</span><span class="chip plain" id="tasksChip">—</span></div>
         <div id="taskList"></div>
-      </section>
-
-      <section class="card ${ui.tab === 'stock' ? '' : 'hidden'}" data-panel="stock">
-        <div class="section-title" style="padding:12px 14px 0"><span>الوارد</span><span class="chip plain" id="stockChip">—</span></div>
-        ${stockFormHTML()}
-        <div id="stockList"></div>
       </section>
 
       <section class="card ${ui.tab === 'shortages' ? '' : 'hidden'}" data-panel="shortages">
@@ -632,7 +624,6 @@ function renderAdmin() {
     <div class="tabs">
       <button class="tab ${t === 'workers' ? 'active' : ''}" data-act="admin-tab" data-tab="workers">العمال</button>
       <button class="tab ${t === 'tasks' ? 'active' : ''}" data-act="admin-tab" data-tab="tasks">المهام</button>
-      <button class="tab ${t === 'stock' ? 'active' : ''}" data-act="admin-tab" data-tab="stock">الوارد</button>
       <button class="tab ${t === 'shortages' ? 'active' : ''}" data-act="admin-tab" data-tab="shortages">النواقص <span class="badge hidden" id="badgeShort"></span></button>
       <button class="tab ${t === 'deductions' ? 'active' : ''}" data-act="admin-tab" data-tab="deductions">الخصومات</button>
       <button class="tab ${t === 'advances' ? 'active' : ''}" data-act="admin-tab" data-tab="advances">السلف</button>
@@ -692,14 +683,6 @@ function renderAdmin() {
           </form>
         </details>
         <div class="stack" id="adminTaskList" style="margin-top:12px"></div>
-      </section>
-
-      <section class="${t === 'stock' ? '' : 'hidden'}" data-panel="stock">
-        <div class="card">
-          <div class="section-title" style="padding:12px 14px 0"><span>الوارد</span><span class="chip plain" id="stockChip">—</span></div>
-          ${stockFormHTML()}
-          <div id="stockList"></div>
-        </div>
       </section>
 
       <section class="${t === 'shortages' ? '' : 'hidden'}" data-panel="shortages">
@@ -870,71 +853,6 @@ function paint() {
   if (!profile) return;
   if (profile.role === 'worker') paintWorker();
   else if (profile.role === 'admin') paintAdmin();
-  paintStock();
-}
-
-/* ---------------- الوارد ---------------- */
-
-const STOCK_UNITS = ['كيلو', 'قطعة', 'لفة', 'متر'];
-
-const qtyLabel = (n) => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
-
-function stockFormHTML() {
-  return `
-    <form class="form" id="stockForm" novalidate>
-      <div class="field">
-        <label for="stockSupplier">المورد</label>
-        <input id="stockSupplier" name="supplier" list="stockSupplierList" autocomplete="off" placeholder="اسم المورد" />
-        <datalist id="stockSupplierList"></datalist>
-      </div>
-      <div class="field">
-        <label for="stockItem">الصنف</label>
-        <input id="stockItem" name="item" list="stockItemList" autocomplete="off" placeholder="اسم الصنف" />
-        <datalist id="stockItemList"></datalist>
-      </div>
-      <div class="field">
-        <label for="stockQty">الكمية أو الوزن</label>
-        <input id="stockQty" name="qty" type="number" inputmode="decimal" step="any" min="0" placeholder="0" />
-      </div>
-      <div class="units" id="stockUnits">
-        ${STOCK_UNITS.map((u) => `<button type="button" class="unit${u === ui.stockUnit ? ' on' : ''}" data-act="stock-unit" data-unit="${u}">${u}</button>`).join('')}
-      </div>
-      <button class="btn btn-gold btn-block" type="submit">سجّل الوارد</button>
-      <p class="err" id="stockErr"></p>
-    </form>`;
-}
-
-function stockSuggestions() {
-  const suppliers = [...new Set(ui.stockIn.map((x) => x.supplier).filter(Boolean))].slice(0, 30);
-  const items = [...new Set(ui.stockIn.map((x) => x.item).filter(Boolean))].slice(0, 30);
-  const sl = $('#stockSupplierList');
-  const il = $('#stockItemList');
-  if (sl) sl.innerHTML = suppliers.map((s) => `<option value="${esc(s)}"></option>`).join('');
-  if (il) il.innerHTML = items.map((s) => `<option value="${esc(s)}"></option>`).join('');
-}
-
-function paintStock() {
-  const list = $('#stockList');
-  if (!list) return;
-  const isAdmin = profile && profile.role === 'admin';
-  const chip = $('#stockChip');
-  if (chip) chip.textContent = ui.stockIn.length ? `${ui.stockIn.length} سجل` : 'فاضي';
-
-  if (!ui.stockIn.length) {
-    list.innerHTML = '<div class="empty">لسه مفيش حاجة اتسجلت.<br>أول ما بضاعة تدخل، سجّلها من فوق.</div>';
-    stockSuggestions();
-    return;
-  }
-
-  list.innerHTML = ui.stockIn.map((e) => `
-    <div class="row">
-      <div class="row-main">
-        <div class="row-title">${esc(e.item)} <span class="qty">${qtyLabel(e.qty)} ${esc(e.unit || '')}</span></div>
-        <div class="row-sub">من ${esc(e.supplier)} · سجله ${esc(e.workerName || '')}${e.createdAt ? ` — ${fmtDateTime(e.createdAt)}` : ''}</div>
-      </div>
-      ${isAdmin ? `<button class="del${ui.stockDel === e.id ? ' armed' : ''}" type="button" data-act="stock-del" data-id="${e.id}">${ui.stockDel === e.id ? 'متأكد؟' : 'حذف'}</button>` : ''}
-    </div>`).join('');
-  stockSuggestions();
 }
 
 /* ---------------- الأحداث ---------------- */
@@ -967,29 +885,6 @@ document.addEventListener('click', async (ev) => {
     ui.adminTab = el.dataset.tab;
     renderAdmin();
     paint();
-    return;
-  }
-
-  if (act === 'stock-unit') {
-    ui.stockUnit = el.dataset.unit;
-    $$('[data-act="stock-unit"]').forEach((b) => b.classList.toggle('on', b === el));
-    return;
-  }
-
-  if (act === 'stock-del') {
-    const id = el.dataset.id;
-    if (!id) return;
-    if (ui.stockDel !== id) {
-      ui.stockDel = id;
-      paintStock();
-      toast('دوس تاني عشان يتحذف');
-      setTimeout(() => { if (ui.stockDel === id) { ui.stockDel = null; paintStock(); } }, 4000);
-      return;
-    }
-    ui.stockDel = null;
-    try { await store.removeStockIn(id); toast('اتحذف'); }
-    catch (e) { toast(authError(e), true); }
-    paintStock();
     return;
   }
 
@@ -1111,34 +1006,6 @@ document.addEventListener('submit', async (ev) => {
     return;
   }
 
-  if (form.id === 'stockForm') {
-    const err = $('#stockErr');
-    const btn = form.querySelector('button[type="submit"]');
-    const supplier = form.supplier.value.trim();
-    const item = form.item.value.trim();
-    const qty = Number(form.qty.value);
-    err.textContent = '';
-    if (!supplier) { err.textContent = 'اكتب اسم المورد'; form.supplier.focus(); return; }
-    if (!item) { err.textContent = 'اكتب اسم الصنف'; form.item.focus(); return; }
-    if (!(qty > 0)) { err.textContent = 'اكتب الكمية أو الوزن'; form.qty.focus(); return; }
-    btn.disabled = true;
-    btn.textContent = 'بيتسجل…';
-    try {
-      await store.createStockIn({ supplier, item, qty, unit: ui.stockUnit });
-      form.supplier.value = '';
-      form.item.value = '';
-      form.qty.value = '';
-      toast('اتسجل ✓');
-      setTimeout(() => { const s = $('#stockSupplier'); if (s) s.focus(); }, 60);
-    } catch (e) {
-      err.textContent = authError(e);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = 'سجّل الوارد';
-    }
-    return;
-  }
-
   if (form.id === 'workerForm' && profile && profile.role === 'admin') {
     const err = $('#workerErr');
     const btn = form.querySelector('button[type="submit"]');
@@ -1241,29 +1108,20 @@ document.addEventListener('submit', async (ev) => {
 function attachSubs() {
   unsubs.forEach((f) => { try { f(); } catch (e) { /* ignore */ } });
   unsubs = [];
-
-  // أي اشتراك بيفشل ما يوقّفش التطبيق — بنسجله ونكمل
-  const sub = (fn) => {
-    try { unsubs.push(fn()); } catch (e) { console.error('sub', e); }
-  };
-  const watch = (fn, apply) => sub(() => fn((l) => { apply(l); paint(); }));
-
   if (!profile) return;
 
   if (profile.role === 'worker') {
-    watch((cb) => store.watchTasks(profile.uid, cb), (l) => { ui.tasks = l; });
-    watch((cb) => store.watchDeductions(profile.uid, cb), (l) => { ui.deductions = l; });
-    watch((cb) => store.watchAdvances(profile.uid, cb), (l) => { ui.advances = l; });
-    watch((cb) => store.watchNotifications(profile.uid, cb), (l) => { ui.notifications = l; });
-    watch((cb) => store.watchShortages(profile.uid, cb), (l) => { ui.shortages = l; });
-    watch((cb) => store.watchStockIn(cb), (l) => { ui.stockIn = l; });
+    unsubs.push(store.watchTasks(profile.uid, (l) => { ui.tasks = l; paint(); }));
+    unsubs.push(store.watchDeductions(profile.uid, (l) => { ui.deductions = l; paint(); }));
+    unsubs.push(store.watchAdvances(profile.uid, (l) => { ui.advances = l; paint(); }));
+    unsubs.push(store.watchNotifications(profile.uid, (l) => { ui.notifications = l; paint(); }));
+    unsubs.push(store.watchShortages(profile.uid, (l) => { ui.shortages = l; paint(); }));
   } else if (profile.role === 'admin') {
-    watch((cb) => store.watchWorkers(cb), (l) => { ui.workers = l; });
-    watch((cb) => store.watchTasks(null, cb), (l) => { ui.tasks = l; });
-    watch((cb) => store.watchDeductions(null, cb), (l) => { ui.deductions = l; });
-    watch((cb) => store.watchAdvances(null, cb), (l) => { ui.advances = l; });
-    watch((cb) => store.watchShortages(null, cb), (l) => { ui.shortages = l; });
-    watch((cb) => store.watchStockIn(cb), (l) => { ui.stockIn = l; });
+    unsubs.push(store.watchWorkers((l) => { ui.workers = l; paint(); }));
+    unsubs.push(store.watchTasks(null, (l) => { ui.tasks = l; paint(); }));
+    unsubs.push(store.watchDeductions(null, (l) => { ui.deductions = l; paint(); }));
+    unsubs.push(store.watchAdvances(null, (l) => { ui.advances = l; paint(); }));
+    unsubs.push(store.watchShortages(null, (l) => { ui.shortages = l; paint(); }));
   }
 }
 

@@ -1,10 +1,10 @@
-// service worker تطبيق العمال — بيخلي التطبيق يتنزّل على الموبايل ويفتح بسرعة
-// قاعدة مهمة: ملفات الكود (js/css) والصفحة بتتجاب من النت الأول عشان محدش يعلق على نسخة قديمة.
-const CACHE = 'elawdy-workers-v35';
+// service worker تطبيق العمال
+// مهم: الصفحة وملفات الكود بتتجاب من النت الأول، والكاش بس لو النت واقع.
+// كده أي جهاز عليه نسخة قديمة أو بايظة في الكاش بياخد الكود الصح أول ما يفتح التطبيق.
+const CACHE = 'elawdy-workers-v36';
 const ASSETS = [
-  './', './index.html', './style.css?v=35', './logo.png', './manifest.json',
-  './icon-192.png', './icon-512.png',
-  './app.js?v=35', './store.js?v=35', './util.js?v=35', './firebase-config.js?v=35'
+  './', './index.html', './style.css?v=36', './logo.png', './manifest.json',
+  './icon-192.png', './icon-512.png', './app.js?v=36'
 ];
 
 self.addEventListener('install', (e) => {
@@ -41,7 +41,6 @@ self.addEventListener('fetch', (e) => {
   const isCode = req.destination === 'script' || req.destination === 'style'
     || /\.(js|css)$/.test(url.pathname);
 
-  // الصفحة والكود: من النت الأول، والكاش بس لو النت واقع
   if (req.mode === 'navigate' || isCode) {
     e.respondWith(
       fetch(req).then((res) => { putInCache(req, res); return res; })
@@ -50,7 +49,6 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
-  // صور وخطوط: من الكاش الأول
   e.respondWith(
     caches.match(req).then((hit) => hit || fetch(req).then((res) => { putInCache(req, res); return res; }))
   );
