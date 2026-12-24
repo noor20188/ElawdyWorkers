@@ -1,6 +1,6 @@
 // طبقة البيانات: وضع تجريبي (على الجهاز) + وضع حقيقي (Firebase)
-import { firebaseConfig, IS_CONFIGURED, WORKER_EMAIL_DOMAIN } from './firebase-config.js?v=33';
-import { dayId, weekStartId, cairoNow, p2, ymd } from './util.js?v=33';
+import { firebaseConfig, IS_CONFIGURED, WORKER_EMAIL_DOMAIN } from './firebase-config.js?v=35';
+import { dayId, weekStartId, cairoNow, p2, ymd } from './util.js?v=35';
 
 const params = new URLSearchParams(location.search);
 export const DEMO = params.has('demo') || !IS_CONFIGURED;
@@ -342,6 +342,30 @@ const demo = {
     };
     run();
     return subscribe(run);
+  },
+  watchStockIn(cb) {
+    const run = () => {
+      const list = (state().stockIn || []).slice().sort((a, b) => b.createdAt - a.createdAt);
+      cb(list);
+    };
+    run();
+    return subscribe(run);
+  },
+  async createStockIn({ supplier, item, qty, unit }) {
+    const s = state();
+    const p = demoAuthProfile() || {};
+    s.stockIn = s.stockIn || [];
+    s.stockIn.push({
+      id: uid('si'), supplier: String(supplier).trim(), item: String(item).trim(),
+      qty: Number(qty), unit, workerUid: p.uid || '', workerName: p.name || '',
+      createdAt: nowMs()
+    });
+    saveDemo(s); emit();
+  },
+  async removeStockIn(id) {
+    const s = state();
+    s.stockIn = (s.stockIn || []).filter((x) => x.id !== id);
+    saveDemo(s); emit();
   },
   async loadSettings() { return state().settings; },
   async saveSettings(patch) { const s = state(); Object.assign(s.settings, patch); saveDemo(s); emit(); }
@@ -686,6 +710,41 @@ const live = {
     const snap = await fsMod.getDocs(fsMod.query(this._c('notifications'), fsMod.where('workerUid', '==', workerUid)));
     await Promise.all(snap.docs.filter((d) => !d.data().read)
       .map((d) => fsMod.updateDoc(d.ref, { read: true })));
+  },
+
+  watchStockIn(cb) {
+    const { fsMod } = this._fb;
+    const q = fsMod.query(this._c('stockIn'), fsMod.orderBy('createdAt', 'desc'), fsMod.limit(80));
+    return fsMod.onSnapshot(q, (snap) => {
+      const list = snap.docs.map((d) => {
+        const v = d.data();
+        return {
+          id: d.id, supplier: v.supplier || '', item: v.item || '', qty: Number(v.qty || 0),
+          unit: v.unit || '', workerUid: v.workerUid || '', workerName: v.workerName || '',
+          createdAt: v.createdAt && v.createdAt.toMillis ? v.createdAt.toMillis() : 0
+        };
+      });
+      cb(list);
+    }, (e) => console.error('stockIn', e));
+  },
+
+  async createStockIn({ supplier, item, qty, unit }) {
+    const { fsMod } = this._fb;
+    const p = this._profile || {};
+    await fsMod.setDoc(fsMod.doc(this._c('stockIn')), {
+      supplier: String(supplier).trim().slice(0, 120),
+      item: String(item).trim().slice(0, 120),
+      qty: Number(qty),
+      unit,
+      workerUid: p.uid,
+      workerName: String(p.name || '').slice(0, 200),
+      createdAt: fsMod.serverTimestamp()
+    });
+  },
+
+  async removeStockIn(id) {
+    const { fsMod } = this._fb;
+    await fsMod.deleteDoc(this._d('stockIn', id));
   },
 
   async loadSettings() {
