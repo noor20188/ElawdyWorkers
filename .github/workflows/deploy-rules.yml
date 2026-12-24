@@ -25,6 +25,16 @@ jobs:
           gcloud config set project elawdy-workers
           gcloud projects get-iam-policy elawdy-workers --flatten="bindings[].members" --filter="bindings.members:$(gcloud auth list --format='value(account)' | head -1)" --format="value(bindings.role)" || true
 
+      - name: تشخيص الصلاحيات
+        run: |
+          SA=$(gcloud auth list --format='value(account)' | head -1)
+          echo "SA=$SA"
+          gcloud services list --enabled --project=elawdy-workers | grep -Ei 'firebaserules|firestore|firebase' || echo "no firebase apis enabled"
+          gcloud projects get-iam-policy elawdy-workers --flatten="bindings[].members" --filter="bindings.members:$SA" --format="value(bindings.role)" || true
+          gcloud projects add-iam-policy-binding elawdy-workers --member="serviceAccount:$SA" --role="roles/firebaserules.admin" --condition=None || true
+          gcloud projects add-iam-policy-binding elawdy-workers --member="serviceAccount:$SA" --role="roles/firebase.admin" --condition=None || true
+          gcloud services enable firebaserules.googleapis.com firebase.googleapis.com firestore.googleapis.com --project=elawdy-workers || true
+
       - name: تفعيل APIs
         run: |
           gcloud services enable storage.googleapis.com firebasestorage.googleapis.com firebaserules.googleapis.com --project=elawdy-workers || true
