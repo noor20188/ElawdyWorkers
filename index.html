@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=34" />
+  <link rel="stylesheet" href="style.css?v=35" />
 </head>
 <body>
   <div class="app">
@@ -42,6 +42,20 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script type="module" src="app.js?v=34"></script>
+  <script>
+    // شبكة أمان: لو التطبيق ما رضيش يرسم بعد 8 ثواني، نعمل reload مرة واحدة
+    (function () {
+      setTimeout(function () {
+        var v = document.getElementById('view');
+        if (v && v.innerHTML.trim()) return;
+        try {
+          if (sessionStorage.getItem('elawdy-selfheal')) return;
+          sessionStorage.setItem('elawdy-selfheal', '1');
+        } catch (e) {}
+        location.reload();
+      }, 8000);
+    })();
+  </script>
+  <script type="module" src="app.js?v=35"></script>
 </body>
 </html>

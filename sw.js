@@ -1,13 +1,18 @@
-// service worker بسيط: يخلي التطبيق يتنزّل على الموبايل ويفتح بسرعة
-const CACHE = 'elawdy-workers-v34';
+// service worker تطبيق العمال — بيخلي التطبيق يتنزّل على الموبايل ويفتح بسرعة
+// قاعدة مهمة: ملفات الكود (js/css) والصفحة بتتجاب من النت الأول عشان محدش يعلق على نسخة قديمة.
+const CACHE = 'elawdy-workers-v35';
 const ASSETS = [
-  './', './index.html', './style.css?v=34', './logo.png', './manifest.json',
+  './', './index.html', './style.css?v=35', './logo.png', './manifest.json',
   './icon-192.png', './icon-512.png',
-  './app.js', './store.js', './util.js', './firebase-config.js'
+  './app.js?v=35', './store.js?v=35', './util.js?v=35', './firebase-config.js?v=35'
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  e.waitUntil(
+    caches.open(CACHE)
+      .then((c) => Promise.all(ASSETS.map((a) => c.add(a).catch(() => null))))
+      .then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener('activate', (e) => {
@@ -18,30 +23,35 @@ self.addEventListener('activate', (e) => {
   );
 });
 
+function putInCache(req, res) {
+  try {
+    if (res && res.ok && res.type === 'basic') {
+      const copy = res.clone();
+      caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
+    }
+  } catch (e) { /* ignore */ }
+}
+
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
 
-  // صفحات: من النت الأول، ولو النت واقع من الكاش
-  if (req.mode === 'navigate') {
+  const isCode = req.destination === 'script' || req.destination === 'style'
+    || /\.(js|css)$/.test(url.pathname);
+
+  // الصفحة والكود: من النت الأول، والكاش بس لو النت واقع
+  if (req.mode === 'navigate' || isCode) {
     e.respondWith(
-      fetch(req).then((res) => {
-        const copy = res.clone();
-        caches.open(CACHE).then((c) => c.put(req, copy));
-        return res;
-      }).catch(() => caches.match('./index.html'))
+      fetch(req).then((res) => { putInCache(req, res); return res; })
+        .catch(() => caches.match(req).then((hit) => hit || caches.match('./index.html')))
     );
     return;
   }
 
-  // ملفات: من الكاش الأول
+  // صور وخطوط: من الكاش الأول
   e.respondWith(
-    caches.match(req).then((hit) => hit || fetch(req).then((res) => {
-      const copy = res.clone();
-      caches.open(CACHE).then((c) => c.put(req, copy));
-      return res;
-    }))
+    caches.match(req).then((hit) => hit || fetch(req).then((res) => { putInCache(req, res); return res; }))
   );
 });

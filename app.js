@@ -1,9 +1,9 @@
 // واجهة تطبيق العمال — العوضي للاستيراد والتجارة
-import { store, DEMO, authError } from './store.js?v=34';
+import { store, DEMO, authError } from './store.js?v=35';
 import {
   dayId, weekStartId, dayLabel, dayShort, fmtTime, fmtDateTime, money,
   cairoNow, cairoToMs, ymd, p2, fromDayId
-} from './util.js?v=34';
+} from './util.js?v=35';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -1241,22 +1241,29 @@ document.addEventListener('submit', async (ev) => {
 function attachSubs() {
   unsubs.forEach((f) => { try { f(); } catch (e) { /* ignore */ } });
   unsubs = [];
+
+  // أي اشتراك بيفشل ما يوقّفش التطبيق — بنسجله ونكمل
+  const sub = (fn) => {
+    try { unsubs.push(fn()); } catch (e) { console.error('sub', e); }
+  };
+  const watch = (fn, apply) => sub(() => fn((l) => { apply(l); paint(); }));
+
   if (!profile) return;
 
   if (profile.role === 'worker') {
-    unsubs.push(store.watchTasks(profile.uid, (l) => { ui.tasks = l; paint(); }));
-    unsubs.push(store.watchDeductions(profile.uid, (l) => { ui.deductions = l; paint(); }));
-    unsubs.push(store.watchAdvances(profile.uid, (l) => { ui.advances = l; paint(); }));
-    unsubs.push(store.watchNotifications(profile.uid, (l) => { ui.notifications = l; paint(); }));
-    unsubs.push(store.watchShortages(profile.uid, (l) => { ui.shortages = l; paint(); }));
-    unsubs.push(store.watchStockIn((l) => { ui.stockIn = l; paint(); }));
+    watch((cb) => store.watchTasks(profile.uid, cb), (l) => { ui.tasks = l; });
+    watch((cb) => store.watchDeductions(profile.uid, cb), (l) => { ui.deductions = l; });
+    watch((cb) => store.watchAdvances(profile.uid, cb), (l) => { ui.advances = l; });
+    watch((cb) => store.watchNotifications(profile.uid, cb), (l) => { ui.notifications = l; });
+    watch((cb) => store.watchShortages(profile.uid, cb), (l) => { ui.shortages = l; });
+    watch((cb) => store.watchStockIn(cb), (l) => { ui.stockIn = l; });
   } else if (profile.role === 'admin') {
-    unsubs.push(store.watchWorkers((l) => { ui.workers = l; paint(); }));
-    unsubs.push(store.watchTasks(null, (l) => { ui.tasks = l; paint(); }));
-    unsubs.push(store.watchDeductions(null, (l) => { ui.deductions = l; paint(); }));
-    unsubs.push(store.watchAdvances(null, (l) => { ui.advances = l; paint(); }));
-    unsubs.push(store.watchShortages(null, (l) => { ui.shortages = l; paint(); }));
-    unsubs.push(store.watchStockIn((l) => { ui.stockIn = l; paint(); }));
+    watch((cb) => store.watchWorkers(cb), (l) => { ui.workers = l; });
+    watch((cb) => store.watchTasks(null, cb), (l) => { ui.tasks = l; });
+    watch((cb) => store.watchDeductions(null, cb), (l) => { ui.deductions = l; });
+    watch((cb) => store.watchAdvances(null, cb), (l) => { ui.advances = l; });
+    watch((cb) => store.watchShortages(null, cb), (l) => { ui.shortages = l; });
+    watch((cb) => store.watchStockIn(cb), (l) => { ui.stockIn = l; });
   }
 }
 
