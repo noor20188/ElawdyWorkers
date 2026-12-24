@@ -1,6 +1,6 @@
 // طبقة البيانات: وضع تجريبي (على الجهاز) + وضع حقيقي (Firebase)
-import { firebaseConfig, IS_CONFIGURED, WORKER_EMAIL_DOMAIN } from './firebase-config.js?v=36';
-import { dayId, weekStartId, cairoNow, p2, ymd } from './util.js?v=36';
+import { firebaseConfig, IS_CONFIGURED, WORKER_EMAIL_DOMAIN } from './firebase-config.js?v=37';
+import { dayId, weekStartId, cairoNow, p2, ymd } from './util.js?v=37';
 
 const params = new URLSearchParams(location.search);
 export const DEMO = params.has('demo') || !IS_CONFIGURED;
@@ -821,7 +821,7 @@ const live = {
       for (let i = 0; i < pb64.length; i += CH) photoParts.push(pb64.slice(i, i + CH));
     }
 
-    await fsMod.setDoc(ref, {
+    const docData = {
       supplier: String(supplier || '').trim().slice(0, 60),
       workerUid: p.uid,
       workerName: p.name || '',
@@ -832,9 +832,12 @@ const live = {
       size: blob && blob.size ? blob.size : 0,
       photoChunks: photoParts.length,
       photoSize: photo && photo.size ? photo.size : 0,
-      photoMime: photo && photo.size ? (photo.type || 'image/jpeg') : '',
       createdAt: fsMod.serverTimestamp()
-    });
+    };
+    // بنكتب نوع الصورة بس لو فيه صورة فعلاً
+    if (photoParts.length) docData.photoMime = photo.type || 'image/jpeg';
+
+    await fsMod.setDoc(ref, docData);
 
     for (let i = 0; i < parts.length; i++) {
       await fsMod.setDoc(fsMod.doc(this._c(`stockVoice/${ref.id}/audio`)), { b64: parts[i], i });

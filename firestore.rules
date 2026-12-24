@@ -236,6 +236,7 @@ service cloud.firestore {
           && (!('note' in request.resource.data)
               || (request.resource.data.note is string && request.resource.data.note.size() <= 300))
           && (!('photoMime' in request.resource.data)
+              || request.resource.data.photoMime == ''
               || (request.resource.data.photoMime is string
                   && request.resource.data.photoMime.size() <= 100
                   && request.resource.data.photoMime.matches('image/.*')));

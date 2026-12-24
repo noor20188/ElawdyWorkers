@@ -1,10 +1,10 @@
 // service worker تطبيق العمال — بيخلي التطبيق يتنزّل على الموبايل ويفتح بسرعة
 // قاعدة مهمة: ملفات الكود (js/css) والصفحة بتتجاب من النت الأول عشان محدش يعلق على نسخة قديمة.
-const CACHE = 'elawdy-workers-v36';
+const CACHE = 'elawdy-workers-v37';
 const ASSETS = [
-  './', './index.html', './style.css?v=36', './logo.png', './manifest.json',
+  './', './index.html', './style.css?v=37', './logo.png', './manifest.json',
   './icon-192.png', './icon-512.png',
-  './app.js?v=36', './store.js?v=36', './util.js?v=36', './firebase-config.js?v=36'
+  './app.js?v=37', './store.js?v=37', './util.js?v=37', './firebase-config.js?v=37'
 ];
 
 self.addEventListener('install', (e) => {
