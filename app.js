@@ -1,9 +1,9 @@
 // واجهة تطبيق العمال — العوضي للاستيراد والتجارة
-import { store, DEMO, authError } from './store.js?v=35';
+import { store, DEMO, authError } from './store.js?v=36';
 import {
   dayId, weekStartId, dayLabel, dayShort, fmtTime, fmtDateTime, money,
   cairoNow, cairoToMs, ymd, p2, fromDayId
-} from './util.js?v=35';
+} from './util.js?v=36';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -14,7 +14,7 @@ const ui = {
   tab: 'tasks',        // worker: tasks | deductions | notifications
   adminTab: 'workers', // admin: workers | tasks | deductions
   workers: [], tasks: [], deductions: [], advances: [], notifications: [], shortages: [],
-  stockIn: [], stockUnit: 'كيلو', stockDel: null,
+  stockIn: [], stockVoice: [], stockUnit: 'كيلو', stockSupplier: null, stockDel: null, stockDelVoice: null,
   busy: false
 };
 
@@ -214,7 +214,12 @@ function renderWorker() {
 
       <section class="card ${ui.tab === 'stock' ? '' : 'hidden'}" data-panel="stock">
         <div class="section-title" style="padding:12px 14px 0"><span>الوارد</span><span class="chip plain" id="stockChip">—</span></div>
-        ${stockFormHTML()}
+        <div id="supplierBar" style="padding:14px 14px 0"></div>
+        <div id="voiceBox" style="padding:12px 14px 0"></div>
+        <details class="add-box" id="typedBox" style="margin:14px">
+          <summary>أو سجّل بالكتابة</summary>
+          ${stockFormHTML()}
+        </details>
         <div id="stockList"></div>
       </section>
 
@@ -697,7 +702,12 @@ function renderAdmin() {
       <section class="${t === 'stock' ? '' : 'hidden'}" data-panel="stock">
         <div class="card">
           <div class="section-title" style="padding:12px 14px 0"><span>الوارد</span><span class="chip plain" id="stockChip">—</span></div>
-          ${stockFormHTML()}
+          <div id="supplierBar" style="padding:14px 14px 0"></div>
+        <div id="voiceBox" style="padding:12px 14px 0"></div>
+          <details class="add-box" id="typedBox" style="margin:14px">
+            <summary>أو سجّل بالكتابة</summary>
+            ${stockFormHTML()}
+          </details>
           <div id="stockList"></div>
         </div>
       </section>
@@ -876,17 +886,15 @@ function paint() {
 /* ---------------- الوارد ---------------- */
 
 const STOCK_UNITS = ['كيلو', 'قطعة', 'لفة', 'متر'];
+const STOCK_SUPPLIERS = ['خلف', 'أحمد علي', 'أحمد عباس'];
+const VOICE_MAX_SECS = 60;
 
 const qtyLabel = (n) => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
 
 function stockFormHTML() {
   return `
     <form class="form" id="stockForm" novalidate>
-      <div class="field">
-        <label for="stockSupplier">المورد</label>
-        <input id="stockSupplier" name="supplier" list="stockSupplierList" autocomplete="off" placeholder="اسم المورد" />
-        <datalist id="stockSupplierList"></datalist>
-      </div>
+      <p class="hint" style="font-size:12.5px;color:var(--muted);margin:0 0 2px">المورد: <b id="typedSupplier" style="color:var(--gold)">—</b></p>
       <div class="field">
         <label for="stockItem">الصنف</label>
         <input id="stockItem" name="item" list="stockItemList" autocomplete="off" placeholder="اسم الصنف" />
@@ -904,36 +912,314 @@ function stockFormHTML() {
     </form>`;
 }
 
+function stockFeed() {
+  const typed = (ui.stockIn || []).map((x) => ({ ...x, kind: 'typed' }));
+  const voice = (ui.stockVoice || []).map((x) => ({ ...x, kind: 'voice' }));
+  return typed.concat(voice).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+}
+
+const feedFor = (sup) => {
+  const feed = stockFeed();
+  if (!sup || sup === 'all') return feed;
+  return feed.filter((e) => String(e.supplier || '') === sup);
+};
+
 function stockSuggestions() {
-  const suppliers = [...new Set(ui.stockIn.map((x) => x.supplier).filter(Boolean))].slice(0, 30);
-  const items = [...new Set(ui.stockIn.map((x) => x.item).filter(Boolean))].slice(0, 30);
-  const sl = $('#stockSupplierList');
+  const feed = stockFeed();
+  const items = [...new Set(feed.map((x) => x.item).filter(Boolean))].slice(0, 30);
   const il = $('#stockItemList');
-  if (sl) sl.innerHTML = suppliers.map((s) => `<option value="${esc(s)}"></option>`).join('');
   if (il) il.innerHTML = items.map((s) => `<option value="${esc(s)}"></option>`).join('');
 }
 
+function paintSupplierBar() {
+  const bar = $('#supplierBar');
+  if (!bar) return;
+  const feed = stockFeed();
+  const isAdmin = profile && profile.role === 'admin';
+  const cards = STOCK_SUPPLIERS.map((s) => {
+    const n = feed.filter((e) => String(e.supplier || '') === s).length;
+    const on = ui.stockSupplier === s ? ' on' : '';
+    return `<button class="sup${on}" type="button" data-act="stock-supplier" data-sup="${esc(s)}">
+        <span class="sup-name">${esc(s)}</span>
+        <span class="sup-count">${n ? `${n} وارد` : 'لسه فاضي'}</span>
+      </button>`;
+  }).join('');
+  const allBtn = isAdmin
+    ? `<button class="sup all${ui.stockSupplier === 'all' ? ' on' : ''}" type="button" data-act="stock-supplier" data-sup="all">
+        <span class="sup-name">الكل</span><span class="sup-count">${feed.length} سجل</span>
+      </button>`
+    : '';
+  bar.innerHTML = `<div class="sups">${cards}</div>${allBtn}`;
+}
+
+/* --- الوارد بالصوت --- */
+
+const vrec = {
+  state: 'idle', mr: null, chunks: [], stream: null, blob: null, url: null,
+  startedAt: 0, timer: null, secs: 0, mime: 'audio/webm', painted: '', note: '', audioEl: null,
+  photoBlob: null, photoUrl: null
+};
+
+function vrecReset() {
+  clearInterval(vrec.timer);
+  if (vrec.stream) { try { vrec.stream.getTracks().forEach((t) => t.stop()); } catch (e) { /* ignore */ } }
+  if (vrec.url) { try { URL.revokeObjectURL(vrec.url); } catch (e) { /* ignore */ } }
+  if (vrec.photoUrl) { try { URL.revokeObjectURL(vrec.photoUrl); } catch (e) { /* ignore */ } }
+  vrec.state = 'idle'; vrec.mr = null; vrec.chunks = []; vrec.stream = null;
+  vrec.blob = null; vrec.url = null; vrec.secs = 0; vrec.painted = '';
+  vrec.photoBlob = null; vrec.photoUrl = null;
+}
+
+function paintVoice() {
+  const box = $('#voiceBox');
+  if (!box) return;
+  const sup = ui.stockSupplier;
+  const ready = !!sup && sup !== 'all';
+  if (vrec.painted === vrec.state + '|' + sup && box.innerHTML.trim()) return;
+  vrec.painted = vrec.state + '|' + sup;
+
+  if (!ready) {
+    box.innerHTML = '<p class="rec-hint" style="margin:0 0 4px">اختار المورد من فوق الأول (خلف / أحمد علي / أحمد عباس)، وبعدين سجّل اللي جابه.</p>';
+    return;
+  }
+
+  if (vrec.state === 'recording') {
+    box.innerHTML = `
+      <button class="rec-btn rec-on" data-act="voice-stop">⏹<span>وقّف التسجيل</span></button>
+      <p class="rec-hint">بيسجل… <b id="voiceTime">0:00</b> — قول: ${esc(sup)} جاب كذا عدد كذا</p>`;
+    return;
+  }
+
+  if (vrec.state === 'ready') {
+    box.innerHTML = `
+      <div class="rec-ready">
+        <audio controls src="${vrec.url}" style="width:100%"></audio>
+        <div class="field" style="margin-top:10px">
+          <label for="voiceNote">ملاحظة قصيرة (اختياري)</label>
+          <input id="voiceNote" placeholder="مثال: ٢٥ كيلو شنط شفاف" value="${esc(vrec.note || '')}" />
+        </div>
+        <div class="field" style="margin-top:10px">
+          <label for="voicePhoto">صورة البوليصة (من الكاميرا)</label>
+          <input id="voicePhoto" type="file" accept="image/*" capture="environment" />
+          <div id="voicePhotoPrev">${vrec.photoUrl ? `<img class="photo-thumb" src="${vrec.photoUrl}" alt="البوليصة" />` : ''}</div>
+        </div>
+        <div class="grid2" style="margin-top:10px">
+          <button class="btn btn-ghost" type="button" data-act="voice-again">سجّل تاني</button>
+          <button class="btn btn-gold" type="button" data-act="voice-send">ابعت لصاحب المصنع</button>
+        </div>
+        <p class="err" id="voiceErr"></p>
+      </div>`;
+    return;
+  }
+
+  box.innerHTML = `
+    <button class="rec-btn" data-act="voice-start">🎤<span>اضغط واتكلم — ${esc(sup)}</span></button>
+    <p class="rec-hint">اضغط، قول «${esc(sup)} جاب كذا عدد كذا»، واضغط تاني عشان توقف. أقصى حاجة دقيقة.</p>`;
+}
+
+async function shrinkImage(file, maxSide = 1400, quality = 0.72) {
+  try {
+    let src = null;
+    if (window.createImageBitmap) {
+      src = await createImageBitmap(file).catch(() => null);
+    }
+    if (!src) {
+      src = await new Promise((res, rej) => {
+        const img = new Image();
+        const u = URL.createObjectURL(file);
+        img.onload = () => { URL.revokeObjectURL(u); res(img); };
+        img.onerror = (e) => { URL.revokeObjectURL(u); rej(e); };
+        img.src = u;
+      });
+    }
+    const w0 = src.width || 1200;
+    const h0 = src.height || 1600;
+    const scale = Math.min(1, maxSide / Math.max(w0, h0));
+    const w = Math.max(1, Math.round(w0 * scale));
+    const h = Math.max(1, Math.round(h0 * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    canvas.getContext('2d').drawImage(src, 0, 0, w, h);
+    const blob = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', quality));
+    return blob || file;
+  } catch (e) {
+    return file;
+  }
+}
+
+async function onVoicePhoto(input) {
+  const file = input && input.files && input.files[0];
+  if (!file) return;
+  const prev = $('#voicePhotoPrev');
+  if (prev) prev.innerHTML = '<span class="hint">بيجهّز الصورة…</span>';
+  const blob = await shrinkImage(file);
+  if (vrec.photoUrl) { try { URL.revokeObjectURL(vrec.photoUrl); } catch (e) { /* ignore */ } }
+  vrec.photoBlob = blob;
+  vrec.photoUrl = URL.createObjectURL(blob);
+  if (prev) prev.innerHTML = `<img class="photo-thumb" src="${vrec.photoUrl}" alt="البوليصة" />`;
+}
+
+function closeViewer() {
+  const el = $('#imgView');
+  if (el) el.remove();
+}
+
+async function openVoicePhoto(id) {
+  const entry = (ui.stockVoice || []).find((x) => x.id === id);
+  if (!entry) return;
+  try {
+    const blob = await store.getStockVoicePhoto(entry);
+    if (!blob) { toast('مفيش صورة محفوظة للتسجيل ده', true); return; }
+    closeViewer();
+    const url = URL.createObjectURL(blob);
+    const box = document.createElement('div');
+    box.id = 'imgView';
+    box.className = 'img-view';
+    box.innerHTML = `<img src="${url}" alt="البوليصة" /><button class="img-close" type="button">✕</button>`;
+    box.addEventListener('click', () => { try { URL.revokeObjectURL(url); } catch (e) { /* ignore */ } closeViewer(); });
+    document.body.appendChild(box);
+  } catch (e) {
+    toast('مش قادر أفتح الصورة', true);
+  }
+}
+
+async function vrecStart() {
+  if (!ui.stockSupplier || ui.stockSupplier === 'all') { toast('اختار المورد الأول', true); return; }
+  if (!navigator.mediaDevices || !window.MediaRecorder) {
+    toast('المتصفح ده مش بيسجل صوت', true);
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus'
+      : (MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : '');
+    const mr = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+    vrec.mr = mr;
+    vrec.chunks = [];
+    vrec.stream = stream;
+    vrec.mime = mr.mimeType || mime || 'audio/webm';
+    mr.ondataavailable = (e) => { if (e.data && e.data.size) vrec.chunks.push(e.data); };
+    mr.onstop = () => {
+      try { vrec.stream.getTracks().forEach((t) => t.stop()); } catch (e) { /* ignore */ }
+      vrec.blob = new Blob(vrec.chunks, { type: vrec.mime });
+      vrec.url = URL.createObjectURL(vrec.blob);
+      vrec.state = 'ready';
+      vrec.painted = '';
+      paintVoice();
+    };
+    mr.start();
+    vrec.state = 'recording';
+    vrec.startedAt = Date.now();
+    vrec.secs = 0;
+    vrec.painted = '';
+    paintVoice();
+    clearInterval(vrec.timer);
+    vrec.timer = setInterval(() => {
+      vrec.secs = Math.floor((Date.now() - vrec.startedAt) / 1000);
+      const el = $('#voiceTime');
+      if (el) el.textContent = `0:${String(Math.min(59, vrec.secs)).padStart(2, '0')}`;
+      if (vrec.secs >= VOICE_MAX_SECS) vrecStop();
+    }, 500);
+  } catch (e) {
+    toast('مش قادر أفتح المايك — اسمح للمتصفح بالوصول للمايك', true);
+  }
+}
+
+function vrecStop() {
+  clearInterval(vrec.timer);
+  if (vrec.mr && vrec.mr.state !== 'inactive') vrec.mr.stop();
+}
+
+async function vrecSend() {
+  const noteEl = $('#voiceNote');
+  vrec.note = noteEl ? noteEl.value : '';
+  const sup = ui.stockSupplier;
+  if (!sup || sup === 'all') { toast('اختار المورد الأول', true); return; }
+  if (!vrec.blob || !vrec.blob.size) { toast('سجّل حاجة الأول', true); return; }
+  const btn = document.querySelector('[data-act="voice-send"]');
+  const err = $('#voiceErr');
+  if (btn) { btn.disabled = true; btn.textContent = 'بيتبعت…'; }
+  try {
+    await store.createStockVoice({
+      supplier: sup, note: vrec.note, mime: vrec.mime, durationMs: vrec.secs * 1000,
+      blob: vrec.blob, photo: vrec.photoBlob
+    });
+    toast('اتبعت ✔ صاحب المصنع هيسمعه');
+    vrecReset();
+    paintVoice();
+  } catch (e) {
+    if (err) err.textContent = authError(e);
+    toast(authError(e), true);
+    if (btn) { btn.disabled = false; btn.textContent = 'ابعت لصاحب المصنع'; }
+  }
+}
+
+async function playVoice(id) {
+  const entry = (ui.stockVoice || []).find((x) => x.id === id);
+  if (!entry) return;
+  try {
+    const blob = await store.getStockVoiceAudio(entry);
+    if (!blob) { toast('مفيش تسجيل محفوظ للتسجيل ده', true); return; }
+    if (vrec.audioEl) { try { vrec.audioEl.pause(); } catch (e) { /* ignore */ } }
+    const url = URL.createObjectURL(blob);
+    const a = new Audio(url);
+    vrec.audioEl = a;
+    a.onended = () => { try { URL.revokeObjectURL(url); } catch (e) { /* ignore */ } };
+    await a.play();
+  } catch (e) {
+    toast('مش قادر أشغل التسجيل', true);
+  }
+}
+
 function paintStock() {
+  paintSupplierBar();
+  paintVoice();
+
+  const typedLabel = $('#typedSupplier');
+  if (typedLabel) {
+    typedLabel.textContent = (ui.stockSupplier && ui.stockSupplier !== 'all') ? ui.stockSupplier : 'اختار المورد من فوق';
+  }
+
   const list = $('#stockList');
   if (!list) return;
   const isAdmin = profile && profile.role === 'admin';
+  const feed = feedFor(ui.stockSupplier);
   const chip = $('#stockChip');
-  if (chip) chip.textContent = ui.stockIn.length ? `${ui.stockIn.length} سجل` : 'فاضي';
+  if (chip) chip.textContent = feed.length ? `${feed.length} سجل` : 'فاضي';
 
-  if (!ui.stockIn.length) {
-    list.innerHTML = '<div class="empty">لسه مفيش حاجة اتسجلت.<br>أول ما بضاعة تدخل، سجّلها من فوق.</div>';
+  if (!feed.length) {
+    list.innerHTML = ui.stockSupplier
+      ? '<div class="empty">لسه مفيش وارد من المورد ده.</div>'
+      : '<div class="empty">اختار المورد من فوق عشان تشوف اللي جابه.</div>';
     stockSuggestions();
     return;
   }
 
-  list.innerHTML = ui.stockIn.map((e) => `
+  list.innerHTML = feed.map((e) => {
+    if (e.kind === 'voice') {
+      return `
+    <div class="row">
+      <div class="row-main">
+        <div class="row-title">🎤 تسجيل صوتي${e.note ? ` — ${esc(e.note)}` : ''}</div>
+        <div class="row-sub">${esc(e.supplier || '')} · سجله ${esc(e.workerName || '')}${e.createdAt ? ` — ${fmtDateTime(e.createdAt)}` : ''}${e.durationMs ? ` · ${Math.round(e.durationMs / 1000)} ثانية` : ''}</div>
+      </div>
+      <div class="row-side">
+        <button class="btn btn-ghost btn-sm" type="button" data-act="voice-play" data-id="${e.id}">▶ اسمع</button>
+        ${e.photoChunks ? `<button class="btn btn-ghost btn-sm" type="button" data-act="voice-photo" data-id="${e.id}">📷 البوليصة</button>` : ''}
+        ${isAdmin ? `<button class="del${ui.stockDelVoice === e.id ? ' armed' : ''}" type="button" data-act="voice-del" data-id="${e.id}">${ui.stockDelVoice === e.id ? 'متأكد؟' : 'حذف'}</button>` : ''}
+      </div>
+    </div>`;
+    }
+    return `
     <div class="row">
       <div class="row-main">
         <div class="row-title">${esc(e.item)} <span class="qty">${qtyLabel(e.qty)} ${esc(e.unit || '')}</span></div>
-        <div class="row-sub">من ${esc(e.supplier)} · سجله ${esc(e.workerName || '')}${e.createdAt ? ` — ${fmtDateTime(e.createdAt)}` : ''}</div>
+        <div class="row-sub">${esc(e.supplier || '')} · سجله ${esc(e.workerName || '')}${e.createdAt ? ` — ${fmtDateTime(e.createdAt)}` : ''}</div>
       </div>
       ${isAdmin ? `<button class="del${ui.stockDel === e.id ? ' armed' : ''}" type="button" data-act="stock-del" data-id="${e.id}">${ui.stockDel === e.id ? 'متأكد؟' : 'حذف'}</button>` : ''}
-    </div>`).join('');
+    </div>`;
+  }).join('');
   stockSuggestions();
 }
 
@@ -973,6 +1259,52 @@ document.addEventListener('click', async (ev) => {
   if (act === 'stock-unit') {
     ui.stockUnit = el.dataset.unit;
     $$('[data-act="stock-unit"]').forEach((b) => b.classList.toggle('on', b === el));
+    return;
+  }
+
+  if (act === 'stock-supplier') {
+    const sup = el.dataset.sup;
+    if (ui.stockSupplier !== sup) {
+      if (vrec.state !== 'idle') vrecReset();
+      ui.stockSupplier = sup;
+      paintStock();
+    }
+    return;
+  }
+
+  if (act === 'voice-start') { await vrecStart(); return; }
+  if (act === 'voice-stop') { vrecStop(); return; }
+  if (act === 'voice-again') { vrecReset(); paintVoice(); return; }
+  if (act === 'voice-send') { await vrecSend(); return; }
+
+  if (act === 'voice-photo') {
+    el.disabled = true;
+    await openVoicePhoto(el.dataset.id);
+    el.disabled = false;
+    return;
+  }
+
+  if (act === 'voice-play') {
+    el.disabled = true;
+    await playVoice(el.dataset.id);
+    el.disabled = false;
+    return;
+  }
+
+  if (act === 'voice-del') {
+    const id = el.dataset.id;
+    if (!id) return;
+    if (ui.stockDelVoice !== id) {
+      ui.stockDelVoice = id;
+      paintStock();
+      toast('دوس تاني عشان يتحذف');
+      setTimeout(() => { if (ui.stockDelVoice === id) { ui.stockDelVoice = null; paintStock(); } }, 4000);
+      return;
+    }
+    ui.stockDelVoice = null;
+    try { await store.removeStockVoice(id); toast('اتحذف'); }
+    catch (e) { toast(authError(e), true); }
+    paintStock();
     return;
   }
 
@@ -1068,6 +1400,11 @@ document.addEventListener('click', async (ev) => {
   }
 });
 
+document.addEventListener('change', async (ev) => {
+  const el = ev.target;
+  if (el && el.id === 'voicePhoto') await onVoicePhoto(el);
+});
+
 document.addEventListener('submit', async (ev) => {
   const form = ev.target;
   ev.preventDefault();
@@ -1114,22 +1451,21 @@ document.addEventListener('submit', async (ev) => {
   if (form.id === 'stockForm') {
     const err = $('#stockErr');
     const btn = form.querySelector('button[type="submit"]');
-    const supplier = form.supplier.value.trim();
+    const supplier = ui.stockSupplier && ui.stockSupplier !== 'all' ? ui.stockSupplier : '';
     const item = form.item.value.trim();
     const qty = Number(form.qty.value);
     err.textContent = '';
-    if (!supplier) { err.textContent = 'اكتب اسم المورد'; form.supplier.focus(); return; }
+    if (!supplier) { err.textContent = 'اختار المورد من فوق الأول'; return; }
     if (!item) { err.textContent = 'اكتب اسم الصنف'; form.item.focus(); return; }
     if (!(qty > 0)) { err.textContent = 'اكتب الكمية أو الوزن'; form.qty.focus(); return; }
     btn.disabled = true;
     btn.textContent = 'بيتسجل…';
     try {
       await store.createStockIn({ supplier, item, qty, unit: ui.stockUnit });
-      form.supplier.value = '';
       form.item.value = '';
       form.qty.value = '';
       toast('اتسجل ✓');
-      setTimeout(() => { const s = $('#stockSupplier'); if (s) s.focus(); }, 60);
+      setTimeout(() => { const s = $('#stockItem'); if (s) s.focus(); }, 60);
     } catch (e) {
       err.textContent = authError(e);
     } finally {
@@ -1257,6 +1593,7 @@ function attachSubs() {
     watch((cb) => store.watchNotifications(profile.uid, cb), (l) => { ui.notifications = l; });
     watch((cb) => store.watchShortages(profile.uid, cb), (l) => { ui.shortages = l; });
     watch((cb) => store.watchStockIn(cb), (l) => { ui.stockIn = l; });
+    watch((cb) => store.watchStockVoice(cb), (l) => { ui.stockVoice = l; });
   } else if (profile.role === 'admin') {
     watch((cb) => store.watchWorkers(cb), (l) => { ui.workers = l; });
     watch((cb) => store.watchTasks(null, cb), (l) => { ui.tasks = l; });
@@ -1264,6 +1601,7 @@ function attachSubs() {
     watch((cb) => store.watchAdvances(null, cb), (l) => { ui.advances = l; });
     watch((cb) => store.watchShortages(null, cb), (l) => { ui.shortages = l; });
     watch((cb) => store.watchStockIn(cb), (l) => { ui.stockIn = l; });
+    watch((cb) => store.watchStockVoice(cb), (l) => { ui.stockVoice = l; });
   }
 }
 

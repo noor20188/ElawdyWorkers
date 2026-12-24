@@ -1,6 +1,6 @@
 // طبقة البيانات: وضع تجريبي (على الجهاز) + وضع حقيقي (Firebase)
-import { firebaseConfig, IS_CONFIGURED, WORKER_EMAIL_DOMAIN } from './firebase-config.js?v=35';
-import { dayId, weekStartId, cairoNow, p2, ymd } from './util.js?v=35';
+import { firebaseConfig, IS_CONFIGURED, WORKER_EMAIL_DOMAIN } from './firebase-config.js?v=36';
+import { dayId, weekStartId, cairoNow, p2, ymd } from './util.js?v=36';
 
 const params = new URLSearchParams(location.search);
 export const DEMO = params.has('demo') || !IS_CONFIGURED;
@@ -35,6 +35,8 @@ const listeners = new Set();
 
 // تسجيلات النواقص في الوضع التجريبي بتتحفظ في الذاكرة بس (مش في localStorage)
 const demoAudio = new Map();
+const demoVoice = new Map();
+const demoVoicePhoto = new Map();
 
 async function blobToB64(blob) {
   const buf = new Uint8Array(await blob.arrayBuffer());
@@ -365,6 +367,41 @@ const demo = {
   async removeStockIn(id) {
     const s = state();
     s.stockIn = (s.stockIn || []).filter((x) => x.id !== id);
+    saveDemo(s); emit();
+  },
+  watchStockVoice(cb) {
+    const run = () => {
+      const list = (state().stockVoice || []).slice().sort((a, b) => b.createdAt - a.createdAt);
+      cb(list);
+    };
+    run();
+    return subscribe(run);
+  },
+  async createStockVoice({ supplier, note, mime, durationMs, blob, photo }) {
+    const s = state();
+    const p = demoAuthProfile() || {};
+    s.stockVoice = s.stockVoice || [];
+    const id = uid('sv');
+    s.stockVoice.push({
+      id, supplier: String(supplier || '').trim(), workerUid: p.uid || '', workerName: p.name || '', note: String(note || '').trim(),
+      mime: mime || 'audio/webm', durationMs: Number(durationMs || 0), chunks: 1,
+      size: blob && blob.size ? blob.size : 0,
+      photoChunks: photo && photo.size ? 1 : 0, photoSize: photo && photo.size ? photo.size : 0,
+      photoMime: photo && photo.size ? (photo.type || 'image/jpeg') : '',
+      createdAt: nowMs()
+    });
+    if (blob) demoVoice.set(id, blob);
+    if (photo && photo.size) demoVoicePhoto.set(id, photo);
+    saveDemo(s); emit();
+    return id;
+  },
+  async getStockVoiceAudio(entry) { return demoVoice.get(entry.id) || null; },
+  async getStockVoicePhoto(entry) { return demoVoicePhoto.get(entry.id) || null; },
+  async removeStockVoice(id) {
+    const s = state();
+    s.stockVoice = (s.stockVoice || []).filter((x) => x.id !== id);
+    demoVoice.delete(id);
+    demoVoicePhoto.delete(id);
     saveDemo(s); emit();
   },
   async loadSettings() { return state().settings; },
@@ -745,6 +782,94 @@ const live = {
   async removeStockIn(id) {
     const { fsMod } = this._fb;
     await fsMod.deleteDoc(this._d('stockIn', id));
+  },
+
+  watchStockVoice(cb) {
+    const { fsMod } = this._fb;
+    const q = fsMod.query(this._c('stockVoice'), fsMod.orderBy('createdAt', 'desc'), fsMod.limit(40));
+    return fsMod.onSnapshot(q, (snap) => {
+      const list = snap.docs.map((d) => {
+        const v = d.data();
+        return {
+          id: d.id, supplier: v.supplier || '', note: v.note || '', mime: v.mime || 'audio/webm',
+          durationMs: Number(v.durationMs || 0), chunks: Number(v.chunks || 0),
+          photoChunks: Number(v.photoChunks || 0), photoSize: Number(v.photoSize || 0),
+          photoMime: v.photoMime || 'image/jpeg',
+          size: Number(v.size || 0), workerUid: v.workerUid || '', workerName: v.workerName || '',
+          createdAt: v.createdAt && v.createdAt.toMillis ? v.createdAt.toMillis() : 0
+        };
+      });
+      cb(list);
+    }, (e) => console.error('stockVoice', e));
+  },
+
+  async createStockVoice({ supplier, note, mime, durationMs, blob, photo }) {
+    const { fsMod } = this._fb;
+    const p = this._profile || {};
+    const ref = fsMod.doc(this._c('stockVoice'));
+
+    // نقسم التسجيل والصورة لأجزاء عشان كل مستند يفضل صغير
+    const CH = 300000;
+    let parts = [];
+    if (blob && blob.size) {
+      const b64 = await blobToB64(blob);
+      for (let i = 0; i < b64.length; i += CH) parts.push(b64.slice(i, i + CH));
+    }
+    let photoParts = [];
+    if (photo && photo.size) {
+      const pb64 = await blobToB64(photo);
+      for (let i = 0; i < pb64.length; i += CH) photoParts.push(pb64.slice(i, i + CH));
+    }
+
+    await fsMod.setDoc(ref, {
+      supplier: String(supplier || '').trim().slice(0, 60),
+      workerUid: p.uid,
+      workerName: p.name || '',
+      note: String(note || '').trim().slice(0, 300),
+      mime: mime || 'audio/webm',
+      durationMs: Number(durationMs || 0),
+      chunks: parts.length,
+      size: blob && blob.size ? blob.size : 0,
+      photoChunks: photoParts.length,
+      photoSize: photo && photo.size ? photo.size : 0,
+      photoMime: photo && photo.size ? (photo.type || 'image/jpeg') : '',
+      createdAt: fsMod.serverTimestamp()
+    });
+
+    for (let i = 0; i < parts.length; i++) {
+      await fsMod.setDoc(fsMod.doc(this._c(`stockVoice/${ref.id}/audio`)), { b64: parts[i], i });
+    }
+    for (let i = 0; i < photoParts.length; i++) {
+      await fsMod.setDoc(fsMod.doc(this._c(`stockVoice/${ref.id}/photo`)), { b64: photoParts[i], i });
+    }
+    return ref.id;
+  },
+
+  async getStockVoiceAudio(entry) {
+    const { fsMod } = this._fb;
+    if (!entry || !entry.chunks) return null;
+    const snap = await fsMod.getDocs(this._c(`stockVoice/${entry.id}/audio`));
+    const parts = snap.docs.map((d) => d.data()).sort((a, b) => (a.i || 0) - (b.i || 0)).map((d) => d.b64);
+    return b64ToBlob(parts.join(''), entry.mime);
+  },
+
+  async getStockVoicePhoto(entry) {
+    const { fsMod } = this._fb;
+    if (!entry || !entry.photoChunks) return null;
+    const snap = await fsMod.getDocs(this._c(`stockVoice/${entry.id}/photo`));
+    const parts = snap.docs.map((d) => d.data()).sort((a, b) => (a.i || 0) - (b.i || 0)).map((d) => d.b64);
+    return b64ToBlob(parts.join(''), entry.photoMime || 'image/jpeg');
+  },
+
+  async removeStockVoice(id) {
+    const { fsMod } = this._fb;
+    try {
+      const snap = await fsMod.getDocs(this._c(`stockVoice/${id}/audio`));
+      for (const d of snap.docs) await fsMod.deleteDoc(d.ref);
+      const psnap = await fsMod.getDocs(this._c(`stockVoice/${id}/photo`));
+      for (const d of psnap.docs) await fsMod.deleteDoc(d.ref);
+    } catch (e) { /* لو الأجزاء اتشالت خلاص */ }
+    await fsMod.deleteDoc(this._d('stockVoice', id));
   },
 
   async loadSettings() {

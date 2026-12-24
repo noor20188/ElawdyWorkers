@@ -184,6 +184,87 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+
+    // وارد بصوت — العامل يسجل صوته ويصوّر البوليصة، وصاحب المصنع يسمع ويشوف
+    match /stockVoice/{id} {
+      function isValidVoiceChunk(chunk, voice) {
+        return chunk.keys().hasAll(['b64', 'i'])
+          && chunk.keys().hasOnly(['b64', 'i'])
+          && chunk.b64 is string && chunk.b64.size() > 0 && chunk.b64.size() <= 300000
+          && chunk.i is int && chunk.i >= 0
+          && voice.chunks is int && voice.chunks <= 20
+          && chunk.i < voice.chunks;
+      }
+
+      function isValidPhotoChunk(chunk, voice) {
+        return chunk.keys().hasAll(['b64', 'i'])
+          && chunk.keys().hasOnly(['b64', 'i'])
+          && chunk.b64 is string && chunk.b64.size() > 0 && chunk.b64.size() <= 300000
+          && chunk.i is int && chunk.i >= 0
+          && voice.photoChunks is int && voice.photoChunks <= 20
+          && chunk.i < voice.photoChunks;
+      }
+
+      function isValidStockVoice() {
+        return request.resource.data.keys().hasAll([
+            'supplier', 'workerUid', 'workerName', 'mime', 'durationMs', 'chunks', 'size',
+            'photoChunks', 'photoSize', 'createdAt'
+          ])
+          && request.resource.data.keys().hasOnly([
+            'supplier', 'workerUid', 'workerName', 'mime', 'durationMs', 'chunks', 'size',
+            'photoChunks', 'photoSize', 'createdAt', 'note', 'photoMime'
+          ])
+          && request.resource.data.supplier is string
+          && request.resource.data.supplier.size() > 0 && request.resource.data.supplier.size() <= 60
+          && request.resource.data.workerUid == request.auth.uid
+          && request.resource.data.workerName is string
+          && request.resource.data.workerName.size() <= 200
+          && request.resource.data.mime is string
+          && request.resource.data.mime.size() <= 100
+          && request.resource.data.mime.matches('audio/.*')
+          && request.resource.data.durationMs is number
+          && request.resource.data.durationMs >= 0 && request.resource.data.durationMs <= 180000
+          && request.resource.data.chunks is int
+          && request.resource.data.chunks >= 0 && request.resource.data.chunks <= 20
+          && request.resource.data.size is number
+          && request.resource.data.size >= 0 && request.resource.data.size <= 4000000
+          && request.resource.data.photoChunks is int
+          && request.resource.data.photoChunks >= 0 && request.resource.data.photoChunks <= 20
+          && request.resource.data.photoSize is number
+          && request.resource.data.photoSize >= 0 && request.resource.data.photoSize <= 4000000
+          && request.resource.data.createdAt == request.time
+          && (!('note' in request.resource.data)
+              || (request.resource.data.note is string && request.resource.data.note.size() <= 300))
+          && (!('photoMime' in request.resource.data)
+              || (request.resource.data.photoMime is string
+                  && request.resource.data.photoMime.size() <= 100
+                  && request.resource.data.photoMime.matches('image/.*')));
+      }
+
+      allow read: if isAdmin() || isWorker();
+      allow create: if (isAdmin() || isWorker()) && isValidStockVoice();
+      allow update: if false;
+      allow delete: if isAdmin();
+
+      function parentVoice() {
+        return get(/databases/$(db)/documents/stockVoice/$(id)).data;
+      }
+
+      match /audio/{chunk} {
+        allow read: if isAdmin() || isWorker();
+        allow create: if (isAdmin() || isWorker()) && isValidVoiceChunk(request.resource.data, parentVoice());
+        allow delete: if isAdmin();
+        allow update: if false;
+      }
+
+      match /photo/{chunk} {
+        allow read: if isAdmin() || isWorker();
+        allow create: if (isAdmin() || isWorker()) && isValidPhotoChunk(request.resource.data, parentVoice());
+        allow delete: if isAdmin();
+        allow update: if false;
+      }
+    }
+
     // أي حاجة تانية: ممنوعة
     match /{document=**} {
       allow read, write: if false;

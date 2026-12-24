@@ -469,3 +469,51 @@ details.add-box[open] > summary { border-bottom: 1px solid var(--line); }
   border: 1px solid rgba(248, 113, 113, 0.35);
 }
 .del.armed { color: #2b0a0a; background: linear-gradient(135deg, #fca5a5, #ef4444); border-color: transparent; }
+
+/* ---------------- موردين الوارد ---------------- */
+.sups { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.sup {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 12px 6px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: rgba(147, 162, 187, 0.08);
+  color: var(--text);
+  font-family: inherit;
+  cursor: pointer;
+}
+.sup.on { color: #1a1405; background: linear-gradient(135deg, #f5b301, #d99e00); border-color: transparent; }
+.sup-name { font-size: 13.5px; font-weight: 900; }
+.sup-count { font-size: 10.5px; font-weight: 700; opacity: 0.78; }
+.sup.all { margin-top: 8px; flex-direction: row; justify-content: center; gap: 8px; padding: 9px; }
+
+/* ---------------- صورة البوليصة ---------------- */
+.photo-thumb { display: block; margin-top: 8px; width: 100%; max-width: 220px; border-radius: 12px; border: 1px solid var(--line); }
+.img-view {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(4, 8, 16, 0.94);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+}
+.img-view img { max-width: 100%; max-height: 100%; border-radius: 12px; }
+.img-close {
+  position: fixed;
+  top: 14px;
+  inset-inline-end: 14px;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: rgba(19, 29, 48, 0.9);
+  color: var(--text);
+  font-size: 18px;
+  font-weight: 900;
+  cursor: pointer;
+}
