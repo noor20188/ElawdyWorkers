@@ -999,9 +999,9 @@ function paintVoice() {
           <input id="voiceNote" placeholder="مثال: ٢٥ كيلو شنط شفاف" value="${esc(vrec.note || '')}" />
         </div>
         <div class="field" style="margin-top:10px">
-          <label class="photo-pick-btn" for="voicePhoto">📷 ${vrec.photoUrl ? 'تغيير صورة البوليصة' : 'صوّر البوليصة (اختياري)'}</label>
-          <input class="photo-input-hidden" id="voicePhoto" type="file" accept="image/*" capture="environment" />
-          <div id="voicePhotoPrev">${vrec.photoUrl ? `<div class="photo-thumb-wrap"><img class="photo-thumb" src="${vrec.photoUrl}" alt="البوليصة" /></div>` : ''}</div>
+          <label for="voicePhoto">صورة البوليصة (من الكاميرا)</label>
+          <input id="voicePhoto" type="file" accept="image/*" capture="environment" />
+          <div id="voicePhotoPrev">${vrec.photoUrl ? `<img class="photo-thumb" src="${vrec.photoUrl}" alt="البوليصة" />` : ''}</div>
         </div>
         <div class="grid2" style="margin-top:10px">
           <button class="btn btn-ghost" type="button" data-act="voice-again">سجّل تاني</button>
