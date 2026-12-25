@@ -1,6 +1,6 @@
 // service worker تطبيق العمال — بيخلي التطبيق يتنزّل على الموبايل ويفتح بسرعة
 // قاعدة مهمة: ملفات الكود (js/css) والصفحة بتتجاب من النت الأول عشان محدش يعلق على نسخة قديمة.
-const CACHE = 'elawdy-workers-v37';
+const CACHE = 'elawdy-workers-v38';
 const ASSETS = [
   './', './index.html', './style.css?v=37', './logo.png', './manifest.json',
   './icon-192.png', './icon-512.png',

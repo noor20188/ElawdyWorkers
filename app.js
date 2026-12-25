@@ -1131,6 +1131,85 @@ function vrecStop() {
   if (vrec.mr && vrec.mr.state !== 'inactive') vrec.mr.stop();
 }
 
+/* --- حفظ مؤقت للوارد لو النت فصل (Offline Queue) --- */
+const OQ_DB = 'elawdy-offline-q';
+const OQ_STORE = 'voice_queue';
+
+function oqOpen() {
+  return new Promise((res, rej) => {
+    const req = indexedDB.open(OQ_DB, 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains(OQ_STORE)) {
+        req.result.createObjectStore(OQ_STORE, { keyPath: 'id', autoIncrement: true });
+      }
+    };
+    req.onsuccess = () => res(req.result);
+    req.onerror = () => rej(req.error);
+  });
+}
+
+async function oqAdd(item) {
+  const db = await oqOpen();
+  return new Promise((res, rej) => {
+    const tx = db.transaction(OQ_STORE, 'readwrite');
+    tx.objectStore(OQ_STORE).add({ ...item, createdAt: Date.now() });
+    tx.oncomplete = () => res();
+    tx.onerror = () => rej(tx.error);
+  });
+}
+
+async function oqAll() {
+  const db = await oqOpen();
+  return new Promise((res, rej) => {
+    const tx = db.transaction(OQ_STORE, 'readonly');
+    const req = tx.objectStore(OQ_STORE).getAll();
+    req.onsuccess = () => res(req.result || []);
+    req.onerror = () => rej(req.error);
+  });
+}
+
+async function oqDel(id) {
+  const db = await oqOpen();
+  return new Promise((res, rej) => {
+    const tx = db.transaction(OQ_STORE, 'readwrite');
+    tx.objectStore(OQ_STORE).delete(id);
+    tx.oncomplete = () => res();
+    tx.onerror = () => rej(tx.error);
+  });
+}
+
+let oqFlushing = false;
+async function flushOfflineQueue() {
+  if (oqFlushing || !navigator.onLine) return;
+  oqFlushing = true;
+  try {
+    const items = await oqAll();
+    if (!items.length) return;
+    let sent = 0;
+    for (const item of items) {
+      try {
+        await store.createStockVoice({
+          supplier: item.supplier,
+          note: item.note,
+          mime: item.mime,
+          durationMs: item.durationMs,
+          blob: item.blob,
+          photo: item.photo || null
+        });
+        await oqDel(item.id);
+        sent++;
+      } catch (e) {
+        if (!navigator.onLine) break;
+      }
+    }
+    if (sent > 0) toast(`تم إرسال ${sent} وارد محفوظ تلقائياً ✔`);
+  } catch (e) { /* ignore */ } finally {
+    oqFlushing = false;
+  }
+}
+
+window.addEventListener('online', () => { flushOfflineQueue(); });
+
 async function vrecSend() {
   const noteEl = $('#voiceNote');
   vrec.note = noteEl ? noteEl.value : '';
@@ -1140,15 +1219,38 @@ async function vrecSend() {
   const btn = document.querySelector('[data-act="voice-send"]');
   const err = $('#voiceErr');
   if (btn) { btn.disabled = true; btn.textContent = 'بيتبعت…'; }
+
+  const payload = {
+    supplier: sup, note: vrec.note, mime: vrec.mime, durationMs: vrec.secs * 1000,
+    blob: vrec.blob, photo: vrec.photoBlob
+  };
+
+  if (!navigator.onLine) {
+    try {
+      await oqAdd(payload);
+      toast('النت فاصل — اتحفظ على الموبايل وهيتبعت تلقائياً أول ما النت يرجع ✔');
+      vrecReset();
+      paintVoice();
+      return;
+    } catch (e) { /* fallback to normal error */ }
+  }
+
   try {
-    await store.createStockVoice({
-      supplier: sup, note: vrec.note, mime: vrec.mime, durationMs: vrec.secs * 1000,
-      blob: vrec.blob, photo: vrec.photoBlob
-    });
+    await store.createStockVoice(payload);
     toast('اتبعت ✔ صاحب المصنع هيسمعه');
     vrecReset();
     paintVoice();
   } catch (e) {
+    const msg = String(e && (e.code || e.message) || '');
+    if (!navigator.onLine || /network|offline|unavailable|fetch/i.test(msg)) {
+      try {
+        await oqAdd(payload);
+        toast('النت ضعيف — اتحفظ على الموبايل وهيتبعت تلقائياً أول ما النت يرجع ✔');
+        vrecReset();
+        paintVoice();
+        return;
+      } catch (qe) { /* ignore */ }
+    }
     if (err) err.textContent = authError(e);
     toast(authError(e), true);
     if (btn) { btn.disabled = false; btn.textContent = 'ابعت لصاحب المصنع'; }
@@ -1586,11 +1688,44 @@ function attachSubs() {
 
   if (!profile) return;
 
+  flushOfflineQueue();
+
+  // إشعارات فورية على الموبايل عند وصول تنبيه جديد
+  const seenNotifIds = new Set();
+  let notifReady = false;
+  function showDeviceNotif(title, body) {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    const opts = { body: body || '', icon: 'icon-192.png', badge: 'icon-192.png', dir: 'rtl', lang: 'ar' };
+    if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+      navigator.serviceWorker.ready.then((reg) => reg.showNotification(title, opts)).catch(() => {
+        try { new Notification(title, opts); } catch (e) { /* ignore */ }
+      });
+    } else {
+      try { new Notification(title, opts); } catch (e) { /* ignore */ }
+    }
+  }
+  if ('Notification' in window && Notification.permission === 'default') {
+    document.addEventListener('click', () => {
+      if (Notification.permission === 'default') Notification.requestPermission().catch(() => {});
+    }, { once: true });
+  }
+
   if (profile.role === 'worker') {
     watch((cb) => store.watchTasks(profile.uid, cb), (l) => { ui.tasks = l; });
     watch((cb) => store.watchDeductions(profile.uid, cb), (l) => { ui.deductions = l; });
     watch((cb) => store.watchAdvances(profile.uid, cb), (l) => { ui.advances = l; });
-    watch((cb) => store.watchNotifications(profile.uid, cb), (l) => { ui.notifications = l; });
+    watch((cb) => store.watchNotifications(profile.uid, cb), (l) => {
+      if (!notifReady) {
+        l.forEach((n) => seenNotifIds.add(n.id));
+        notifReady = true;
+      } else {
+        l.filter((n) => !n.read && !seenNotifIds.has(n.id)).forEach((n) => {
+          seenNotifIds.add(n.id);
+          showDeviceNotif(n.title || 'إشعار جديد', n.body || '');
+        });
+      }
+      ui.notifications = l;
+    });
     watch((cb) => store.watchShortages(profile.uid, cb), (l) => { ui.shortages = l; });
     watch((cb) => store.watchStockIn(cb), (l) => { ui.stockIn = l; });
     watch((cb) => store.watchStockVoice(cb), (l) => { ui.stockVoice = l; });
